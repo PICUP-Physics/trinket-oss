@@ -1,0 +1,53 @@
+const flow     = require('../../helpers/flow.cjs');
+const defaults = require('../../helpers/defaults');
+const mongoose = require('mongoose');
+const User     = require('../../../lib/models/user');
+const Trinket  = require('../../../lib/models/trinket');
+beforeEach(() => { flow.cookies = {}; flow.activeUser = 'user'; });
+const oid = () => new mongoose.Types.ObjectId();
+const byLogin = (login) => new Promise((res, rej) => User.findByLogin(login, (e, d) => e ? rej(e) : res(d)));
+function forged(extra) {
+  return Object.assign({ courseId: oid(), materialId: oid(), _creator: oid(), _owner: oid(),
+    comments: [{ commentText: 'looks good', commentType: 'feedback', displayName: 'Prof' }],
+    submissionState: 'submitted', submittedOn: new Date().toISOString(), startedOn: new Date().toISOString(),
+    shortCode: 'forged000001' }, extra || {});
+}
+function expectClean(doc) {
+  expect(doc.courseId).toBeUndefined(); expect(doc.materialId).toBeUndefined();
+  expect(doc.comments.length).toBe(0); expect(doc.submissionState).toBeUndefined();
+  expect(doc.submittedOn).toBeUndefined(); expect(doc.startedOn).toBeUndefined();
+  expect(doc.shortCode).not.toBe('forged000001');
+}
+
+describe('trinket create writes only the listed fields', () => {
+  it('ignores course, submission, ownership and shortCode fields', async () => {
+    await flow.switchUser('user'); const me = await byLogin(defaults.login.email);
+    await flow.post('/api/trinkets', defaults.extend(forged(), 'trinket'));
+    expect(flow.lastResponse.statusCode).toBe(200);
+    const doc = await Trinket.findById(flow.lastResponse.body.data.id);
+    expectClean(doc);
+    expect(String(doc._creator)).toBe(String(me._id)); expect(String(doc._owner)).toBe(String(me._id));
+  });
+  it('still applies the settings sanitiser to the picked settings', async () => {
+    await flow.switchUser('user');
+    await flow.post('/api/trinkets', defaults.extend({ settings: { runtime: 'bogus', plainEditor: true } }, 'trinket'));
+    const doc = await Trinket.findById(flow.lastResponse.body.data.id);
+    expect(doc.settings.runtime).toBe(''); expect(doc.settings.plainEditor).toBe(true);
+  });
+});
+
+describe('anonymous fork writes only the listed fields', () => {
+  it('ignores course, submission and ownership fields and keeps parent lang', async () => {
+    await flow.switchUser('user');
+    await flow.post('/api/trinkets', defaults.extend({ name: 'Parent' }, 'trinket'));
+    const parent = flow.lastResponse.body.data;
+    flow.cookies = {}; await flow.switchUser('');
+    await flow.post('/api/trinkets/' + parent.id + '/forks', forged({ code: 'print(1)', _remix: true }));
+    expect(flow.lastResponse.statusCode).toBe(200);
+    const doc = await Trinket.findById(flow.lastResponse.body.data.id);
+    expectClean(doc);
+    expect(doc._creator).toBeUndefined(); expect(doc._owner).toBeUndefined();
+    expect(String(doc._parent)).toBe(String(parent.id)); expect(doc.lang).toBe(parent.lang);
+    expect(doc.name).toBe('Parent Remix');
+  });
+});
