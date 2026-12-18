@@ -51,3 +51,24 @@ describe('anonymous fork writes only the listed fields', () => {
     expect(doc.name).toBe('Parent Remix');
   });
 });
+
+describe('trinket update writes only the listed fields', () => {
+  it('changes code but ignores ownership, course and comment fields', async () => {
+    await flow.switchUser('user'); const me = await byLogin(defaults.login.email);
+    await flow.post('/api/trinkets', defaults.trinket);
+    const id = flow.lastResponse.body.data.id;
+    await flow.put('/api/trinkets/' + id + '/code', forged({ code: 'print(2)' }));
+    expect(flow.lastResponse.statusCode).toBe(200);
+    const doc = await Trinket.findById(id);
+    expect(doc.code).toBe('print(2)'); expectClean(doc);
+    expect(String(doc._creator)).toBe(String(me._id)); expect(String(doc._owner)).toBe(String(me._id));
+  });
+  it('still publishes through the published route', async () => {
+    await flow.switchUser('user');
+    await flow.post('/api/trinkets', defaults.trinket);
+    const id = flow.lastResponse.body.data.id;
+    await flow.put('/api/trinkets/' + id + '/published', { published: true });
+    expect(flow.lastResponse.statusCode).toBe(200);
+    expect((await Trinket.findById(id)).published).toBe(true);
+  });
+});
