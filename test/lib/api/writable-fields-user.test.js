@@ -27,7 +27,7 @@ describe('profile update writes only name, avatar, username', () => {
 describe.skipIf(FB_MODE)('signup writes only email, password, fullname, username', () => {
   it('creates an ordinary user whatever else the form carries', async () => {
     flow.cookies = {}; await flow.switchUser('');
-    await flow.register(Object.assign({ email: 'smuggle@example.com' }, EXTRA, { email: 'smuggle@example.com' }));
+    await flow.register(Object.assign({}, EXTRA, { email: 'smuggle@example.com' }));
     expect(flow.lastResponse.statusCode).toBe(302);
     const u = await byLogin('smuggle@example.com');
     expect(u).toBeTruthy();

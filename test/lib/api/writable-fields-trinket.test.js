@@ -6,23 +6,23 @@ const Trinket  = require('../../../lib/models/trinket');
 beforeEach(() => { flow.cookies = {}; flow.activeUser = 'user'; });
 const oid = () => new mongoose.Types.ObjectId();
 const byLogin = (login) => new Promise((res, rej) => User.findByLogin(login, (e, d) => e ? rej(e) : res(d)));
-function forged(extra) {
+function extraFields(extra) {
   return Object.assign({ courseId: oid(), materialId: oid(), _creator: oid(), _owner: oid(),
-    comments: [{ commentText: 'looks good', commentType: 'feedback', displayName: 'Prof' }],
+    comments: [{ commentText: 'note', commentType: 'feedback', displayName: 'Someone' }],
     submissionState: 'submitted', submittedOn: new Date().toISOString(), startedOn: new Date().toISOString(),
-    shortCode: 'forged000001' }, extra || {});
+    shortCode: 'extra0000001' }, extra || {});
 }
 function expectClean(doc) {
   expect(doc.courseId).toBeUndefined(); expect(doc.materialId).toBeUndefined();
   expect(doc.comments.length).toBe(0); expect(doc.submissionState).toBeUndefined();
   expect(doc.submittedOn).toBeUndefined(); expect(doc.startedOn).toBeUndefined();
-  expect(doc.shortCode).not.toBe('forged000001');
+  expect(doc.shortCode).not.toBe('extra0000001');
 }
 
 describe('trinket create writes only the listed fields', () => {
   it('ignores course, submission, ownership and shortCode fields', async () => {
     await flow.switchUser('user'); const me = await byLogin(defaults.login.email);
-    await flow.post('/api/trinkets', defaults.extend(forged(), 'trinket'));
+    await flow.post('/api/trinkets', defaults.extend(extraFields(), 'trinket'));
     expect(flow.lastResponse.statusCode).toBe(200);
     const doc = await Trinket.findById(flow.lastResponse.body.data.id);
     expectClean(doc);
@@ -42,7 +42,7 @@ describe('anonymous fork writes only the listed fields', () => {
     await flow.post('/api/trinkets', defaults.extend({ name: 'Parent' }, 'trinket'));
     const parent = flow.lastResponse.body.data;
     flow.cookies = {}; await flow.switchUser('');
-    await flow.post('/api/trinkets/' + parent.id + '/forks', forged({ code: 'print(1)', _remix: true }));
+    await flow.post('/api/trinkets/' + parent.id + '/forks', extraFields({ code: 'print(1)', _remix: true }));
     expect(flow.lastResponse.statusCode).toBe(200);
     const doc = await Trinket.findById(flow.lastResponse.body.data.id);
     expectClean(doc);
@@ -57,7 +57,7 @@ describe('trinket update writes only the listed fields', () => {
     await flow.switchUser('user'); const me = await byLogin(defaults.login.email);
     await flow.post('/api/trinkets', defaults.trinket);
     const id = flow.lastResponse.body.data.id;
-    await flow.put('/api/trinkets/' + id + '/code', forged({ code: 'print(2)' }));
+    await flow.put('/api/trinkets/' + id + '/code', extraFields({ code: 'print(2)' }));
     expect(flow.lastResponse.statusCode).toBe(200);
     const doc = await Trinket.findById(id);
     expect(doc.code).toBe('print(2)'); expectClean(doc);
@@ -70,5 +70,14 @@ describe('trinket update writes only the listed fields', () => {
     await flow.put('/api/trinkets/' + id + '/published', { published: true });
     expect(flow.lastResponse.statusCode).toBe(200);
     expect((await Trinket.findById(id)).published).toBe(true);
+  });
+  it('round-trips published: false through the published route', async () => {
+    await flow.switchUser('user');
+    await flow.post('/api/trinkets', defaults.trinket);
+    const id = flow.lastResponse.body.data.id;
+    await flow.put('/api/trinkets/' + id + '/published', { published: true });
+    await flow.put('/api/trinkets/' + id + '/published', { published: false });
+    expect(flow.lastResponse.statusCode).toBe(200);
+    expect((await Trinket.findById(id)).published).toBe(false);
   });
 });
