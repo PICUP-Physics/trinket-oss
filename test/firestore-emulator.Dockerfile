@@ -27,13 +27,17 @@
 #       FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
 #       GOOGLE_CLOUD_PROJECT=demo-trinket \
 #         npx vitest run --fileParallelism=false'
-# Java comes from the Temurin image rather than apt: bullseye is EOL, so
-# `apt-get install openjdk-11-jre-headless` now 404s on the mirrors. The base
-# must STAY bullseye — the harness boots mongodb-memory-server even on the
-# firestore profile, and its cached mongod links libcrypto.so.1.1, which
-# bookworm (OpenSSL 3) does not ship.
+# Java comes from the Temurin image rather than apt, so the image needs no apt step.
+# The base is node:24-bookworm, the same as the root Dockerfile (Cloud Run).
+# The harness boots mongodb-memory-server even on the firestore profile, pinned to
+# MongoDB 6.0.14 (test/helpers/mongo-global.mjs). MongoDB has no Debian 12 build
+# before 7.0.3, so left alone mongodb-memory-server refuses ("not available for
+# Debian 12"); the Ubuntu 22.04 build links OpenSSL 3 and runs here. A deps volume
+# that cached the old bullseye (debian11) mongod needs that cache cleared:
+#   rm -rf node_modules/.cache/mongodb-memory-server
 FROM eclipse-temurin:17-jre AS jre
-FROM node:24-bullseye
+FROM node:24-bookworm
+ENV MONGOMS_DISTRO=ubuntu-22.04
 COPY --from=jre /opt/java/openjdk /opt/java/openjdk
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH=/opt/java/openjdk/bin:$PATH
