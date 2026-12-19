@@ -1,5 +1,5 @@
 # FROM phusion/passenger-nodejs:2.0.1
-FROM python:3.10-bullseye
+FROM python:3.10-bookworm
 
 # ARG DEBIAN_FRONTEND=noninteractive
 
