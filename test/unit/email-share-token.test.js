@@ -35,6 +35,11 @@ describe('emailShareToken', () => {
     expect(decoded.exp - decoded.iat).toBe(86400);
   });
 
+  it('accepts a token signed with the independently derived key', () => {
+    const t = jwt.sign({ typ: 'email-share', shortCode: 'abc' }, derive(password), { algorithm: 'HS256' });
+    expect(token.verify(t, 'abc')).toBe(true);
+  });
+
   it('rejects a token signed with a different key', () => {
     const t = jwt.sign({ typ: 'email-share', shortCode: 'abc' }, 'undefined' + 'abc');
     expect(token.verify(t, 'abc')).toBe(false);
