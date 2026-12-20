@@ -1,7 +1,7 @@
 const flow     = require('../../helpers/flow.cjs');
 const defaults = require('../../helpers/defaults');
 const config   = require('config');
-const jwt      = require('jsonwebtoken');
+const emailShareToken = require('../../../lib/util/emailShareToken');
 const path     = require('path');
 const nunjucks = require('nunjucks');
 const mailer   = require('../../../lib/util/mailer');
@@ -162,8 +162,7 @@ describe('Trinket Creation', () => {
     });
 
     it('should allow me to share the trinket with a token', async () => {
-      const secret = config.app.mail.secret + trinketShortCode;
-      const token  = jwt.sign({ shortCode: trinketShortCode }, secret);
+      const token = emailShareToken.issue(trinketShortCode);
       await flow.emailTrinket(trinketId, {
         email:   defaults.user.email,
         name:    defaults.user.fullname,
