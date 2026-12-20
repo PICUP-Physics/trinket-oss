@@ -18,21 +18,8 @@ describe('scriptJson', () => {
     expect(scriptJson(null)).toBe('null');
   });
   it('is registered as a nunjucks filter with the same output', () => {
-    // lib/util/nunjucks.js exports { render, compile, ... } but not its Environment,
-    // so capture the filter registration made while the module loads.
-    const nunjucks = require('nunjucks');
-    const filters = {};
-    const orig = nunjucks.Environment.prototype.addFilter;
-    nunjucks.Environment.prototype.addFilter = function (name, fn) {
-      filters[name] = fn;
-      return orig.apply(this, arguments);
-    };
-    try {
-      require('../../lib/util/nunjucks');
-    } finally {
-      nunjucks.Environment.prototype.addFilter = orig;
-    }
-    const f = filters.scriptJson;
+    const env = require('../../lib/util/nunjucks').env;
+    const f = env.getFilter('scriptJson');
     expect(typeof f).toBe('function');
     expect(f({ a: '<' })).toBe(scriptJson({ a: '<' }));
   });
