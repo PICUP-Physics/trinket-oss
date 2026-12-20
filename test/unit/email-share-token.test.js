@@ -94,4 +94,20 @@ describe('emailShareToken', () => {
     cookieOptions.password = 'z'.repeat(40);
     expect(token.verify(t, 'abc')).toBe(false);
   });
+
+  it('returns an empty token without a short code', () => {
+    [undefined, '', 123].forEach((code) => {
+      expect(token.issue(code)).toBe('');
+    });
+  });
+
+  it('does not verify without a short code', () => {
+    expect(token.verify(token.issue('abc'), undefined)).toBe(false);
+    expect(token.verify(token.issue('abc'), '')).toBe(false);
+  });
+
+  it('does not verify a token whose payload has no short code', () => {
+    const t = jwt.sign({ typ: 'email-share' }, derive(password), { algorithm: 'HS256' });
+    expect(token.verify(t, undefined)).toBe(false);
+  });
 });

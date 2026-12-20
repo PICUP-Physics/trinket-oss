@@ -169,4 +169,34 @@ describe('Share by email: token checks', () => {
       expect(mailer.send).toHaveBeenCalledOnce();
     });
   });
+
+  describe('dialog markup', () => {
+    it('name field carries the same length limit as the route', async () => {
+      // The dialog is rendered only when mail credentials are configured.
+      const mail = config.app.mail;
+      const saved = { from: mail.from, key: mail.key };
+      mail.from = 'noreply@example.test';
+      mail.key = 'test-key';
+      try {
+        await flow.getEmbeddedTrinket(trinketId, 'python');
+      } finally {
+        mail.from = saved.from;
+        mail.key = saved.key;
+      }
+      expect(flow.lastResponse.statusCode).toEqual(200);
+      const html = flow.lastResponse.text;
+      const tag = html.match(/<input\b[^>]*\bid="share-yourname"[^>]*>/);
+      expect(tag).not.toBeNull();
+      expect(tag[0]).toMatch(/\bmaxlength="100"/);
+    });
+  });
+
+  describe('counter store failure', () => {
+    it('responds 500 when the counter store is unavailable', async () => {
+      vi.spyOn(Store, 'bump').mockRejectedValue(new Error('store unavailable'));
+      await flow.emailTrinket(trinketId, body());
+      expect(flow.lastResponse.statusCode).toEqual(500);
+      expect(mailer.send).not.toHaveBeenCalled();
+    });
+  });
 });
