@@ -66,4 +66,33 @@ describe('GET /lti/review-panel/{trinketId}', () => {
     await flow.get('/lti/review-panel/sub-p3');
     expect(flow.lastResponse.statusCode).toBe(200);
   });
+
+  it('inlines submission and material data without letting markup escape the script block', async () => {
+    const course = await ownedCourse();
+    const hostile = '</script><script>window.__panel_marker=1</script>';
+    stub({ id: 'sub-p5', lang: 'python3', courseId: course.id, materialId: 'mat-1',
+           comments: [{ commentText: hostile, commentType: 'student', displayName: '<img src=x onerror=1>' }],
+           submissionState: 'submitted', shortCode: 'abc125', lastUpdated: new Date(), submittedOn: new Date() },
+         { id: 'mat-1', name: 'HW </script>1', toJSON: () => ({ id: 'mat-1', name: 'HW </script>1' }) });
+
+    await flow.get('/lti/review-panel/sub-p5');
+    expect(flow.lastResponse.statusCode).toBe(200);
+    const html = String(flow.lastResponse.body || '');
+    const block = /window\.TRINKET_REVIEW_PANEL = \{([\s\S]*?)\n\s*\};/.exec(html);
+    expect(block, 'boot object present').toBeTruthy();
+    expect(block[1]).not.toContain('</script>');
+    expect(block[1]).not.toContain('<img');
+    expect(block[1]).toContain('\\u003c/script\\u003e');
+    expect(block[1]).toContain('__panel_marker');              // the text is still delivered as data
+    expect(html).toContain('<trinket-feedback');
+  });
+
+  it('renders null, not undefined, when lessonId is absent', async () => {
+    const course = await ownedCourse();
+    stub({ id: 'sub-p6', lang: 'python3', courseId: course.id, materialId: 'mat-1',
+           comments: [], submissionState: 'submitted' });
+    await flow.get('/lti/review-panel/sub-p6');
+    const html = String(flow.lastResponse.body || '');
+    expect(html).not.toMatch(/lessonId\s*:\s*undefined/);
+  });
 });
