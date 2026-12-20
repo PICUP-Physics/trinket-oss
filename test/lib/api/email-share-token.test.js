@@ -6,6 +6,9 @@ const path     = require('path');
 const nunjucks = require('nunjucks');
 const mailer   = require('../../../lib/util/mailer');
 const emailShareToken = require('../../../lib/util/emailShareToken');
+const recaptcha = require('../../../lib/util/recaptcha');
+const Store     = require('../../../lib/util/store');
+const helpers   = require('../../../lib/util/helpers');
 
 // The email controller renders a nunjucks template; configure the global
 // environment the same way trinket.test.js does.
@@ -87,5 +90,83 @@ describe('Share by email: token checks', () => {
     await flow.emailTrinket(trinketId, body());
     expect(flow.lastResponse.statusCode).toEqual(200);
     expect(mailer.send).toHaveBeenCalledOnce();
+  });
+
+  describe('sender requirement and hourly limit', () => {
+    it('refuses an anonymous sender when reCAPTCHA is not configured', async () => {
+      const bump = vi.spyOn(Store, 'bump');
+      const token = emailShareToken.issue(trinketShortCode);
+      await flow.switchUser('');
+      await flow.emailTrinket(trinketId, body(token));
+      expect(flow.lastResponse.statusCode).toEqual(403);
+      expect(mailer.send).not.toHaveBeenCalled();
+      expect(bump).not.toHaveBeenCalled();
+    });
+
+    it('accepts an anonymous sender with a valid token when reCAPTCHA is configured', async () => {
+      vi.spyOn(recaptcha, 'isConfigured').mockReturnValue(true);
+      const token = emailShareToken.issue(trinketShortCode);
+      await flow.switchUser('');
+      await flow.emailTrinket(trinketId, body(token));
+      expect(flow.lastResponse.statusCode).toEqual(200);
+      expect(mailer.send).toHaveBeenCalledOnce();
+    });
+
+    it('does not count a request refused for an invalid token', async () => {
+      vi.spyOn(recaptcha, 'isConfigured').mockReturnValue(true);
+      const bump = vi.spyOn(Store, 'bump');
+      await flow.switchUser('');
+      await flow.emailTrinket(trinketId, body(emailShareToken.issue('someOtherCode')));
+      expect(flow.lastResponse.statusCode).toEqual(403);
+      expect(bump).not.toHaveBeenCalled();
+    });
+
+    it('returns 429 after the hourly limit', async () => {
+      vi.spyOn(Store, 'bump').mockResolvedValue(11);
+      await flow.emailTrinket(trinketId, body());
+      expect(flow.lastResponse.statusCode).toEqual(429);
+      expect(mailer.send).not.toHaveBeenCalled();
+    });
+
+    it('allows the tenth send in the hour', async () => {
+      vi.spyOn(Store, 'bump').mockResolvedValue(10);
+      await flow.emailTrinket(trinketId, body());
+      expect(flow.lastResponse.statusCode).toEqual(200);
+      expect(mailer.send).toHaveBeenCalledOnce();
+    });
+
+    it('counts sends under a per-client key with a one-hour window', async () => {
+      const bump = vi.spyOn(Store, 'bump');
+      await flow.emailTrinket(trinketId, body());
+      expect(flow.lastResponse.statusCode).toEqual(200);
+      expect(bump).toHaveBeenCalledWith(expect.stringMatching(/^rate:share-email:/), 3600);
+    });
+
+    it('keys the counter on the rightmost forwarded address', async () => {
+      const bump = vi.spyOn(Store, 'bump').mockResolvedValue(1);
+      const reply = vi.fn();
+      await helpers.emailShareGate({
+        user: { id: 'u' },
+        headers: { 'x-forwarded-for': '1.1.1.1, 2.2.2.2' },
+        info: { remoteAddress: '9.9.9.9' }
+      }, reply);
+      expect(bump).toHaveBeenCalledWith('rate:share-email:2.2.2.2', 3600);
+      expect(reply).toHaveBeenCalledWith(true);
+    });
+  });
+
+  describe('name length', () => {
+    it('fails validation for a name of 101 characters', async () => {
+      await flow.emailTrinket(trinketId, Object.assign(body(), { name: 'a'.repeat(101) }));
+      // Validation failures are reported as a 200 whose body carries flash.validation.
+      expect(flow.lastResponse.body.flash.validation.name).toMatch(/length/);
+      expect(mailer.send).not.toHaveBeenCalled();
+    });
+
+    it('accepts a name of 100 characters', async () => {
+      await flow.emailTrinket(trinketId, Object.assign(body(), { name: 'a'.repeat(100) }));
+      expect(flow.lastResponse.statusCode).toEqual(200);
+      expect(mailer.send).toHaveBeenCalledOnce();
+    });
   });
 });

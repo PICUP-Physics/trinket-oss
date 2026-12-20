@@ -895,11 +895,11 @@ module.exports = [
   {
     route : 'POST /api/trinkets/{trinketId}/email trinket.email',
     config : {
-      pre : ['trinket(params.trinketId)', helpers.verifyEmailToken],
+      pre : ['trinket(params.trinketId)', helpers.verifyEmailToken, helpers.emailShareGate],
       validate : {
         payload : {
           email   : Joi.string().email().required(),
-          name    : Joi.string().required(),
+          name    : Joi.string().max(100).required(),
           replyTo : Joi.string().email().required(),
           width   : Joi.number().integer().min(1).max(100).optional(),
           height  : Joi.number().integer().min(1).optional(),
