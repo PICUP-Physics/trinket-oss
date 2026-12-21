@@ -40,38 +40,5 @@ $('#embedCode').click(function(event) {
 
 shareOptions.init();
 
-function submitEmailModalForm(recaptcha) {
-  if ($('#share-email').val() && $('#share-yourname').val() && $('#share-youremail').val()) {
-    $('#sendEmail').attr('value', 'Sending ...');
-    $('#sendEmail').addClass('disabled');
-
-    var trinket_id = $('#emailModalForm').data('trinket-id');
-    $.post('/api/trinkets/' + trinket_id + '/email', {
-      email   : $('#share-email').val(),
-      name    : $('#share-yourname').val(),
-      replyTo : $('#share-youremail').val(),
-      token   : $('#emailToken').val(),
-      'g-recaptcha-response': recaptcha
-    }).done(function(data) {
-      $('#share-email').val('');
-
-      var alertBox = '<div data-alert class="alert-box success"> Your email was sent! Thanks for sharing! <a class="close">&times;</a></div>';
-      $('#emailAlert').empty().removeClass("hide").html(alertBox);
-      $(document).foundation('alert', 'reflow');
-
-      setTimeout(function() {
-        $('#emailAlert').addClass("hide");
-      }, 3000);
-    }).fail(function(jqXHR, textStatus, errorThrown) {
-      var alertBox = '<div data-alert class="alert-box warning"> There was a problem sending your email. Please try again later. <a href="#" class="close">&times;</a></div>';
-      $('#emailAlert').empty().removeClass("hide").html(alertBox);
-      $(document).foundation('alert', 'reflow');
-    }).always(function() {
-      $('#sendEmail').attr('value', 'Send');
-      $('#sendEmail').removeClass('disabled');
-    });
-  }
-}
-
 </script>
 {% endblock %}

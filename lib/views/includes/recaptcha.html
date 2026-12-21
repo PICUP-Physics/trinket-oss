@@ -14,13 +14,6 @@ function submitReportContentForm() {
 function submitPasswordResetForm() {
   submitRecaptchaForm('password-reset-form');
 }
-function submitEmailForm(recaptcha) {
-  if (window.TrinketApp) {
-    window.TrinketApp.onSendEmailClick(recaptcha);
-  } else {
-    submitEmailModalForm(recaptcha);
-  }
-}
 function submitSignUpShortForm() {
   submitRecaptchaForm('sign-up-short');
 }

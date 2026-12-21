@@ -239,7 +239,6 @@ $('document').ready(function() {
     this.$shareUrl   = $('#shareUrl');
     this.$embedModal = $('#embedModal');
     this.$embedCode  = $('#embedCode');
-    this.$emailModal = $('#emailModal');
     this.$overlay    = $('#content-overlay');
     this.$resetModal = $('#confirmResetModal');
 
@@ -301,7 +300,6 @@ $('document').ready(function() {
 
     $(document).on('trinket.sharing.share', $.proxy(this.onShareClick, this));
     $(document).on('trinket.sharing.embed', $.proxy(this.onEmbedClick, this));
-    $(document).on('trinket.sharing.email', $.proxy(this.onEmailClick, this));
     $(document).on('trinket.library.add',   $.proxy(this.onSaveClick, this));
     $(document).on('trinket.code.save',     $.proxy(this.onUpdateClick, this));
     $(document).on('trinket.code.fontsize', $.proxy(this.onFontSizeClick, this));
@@ -1403,7 +1401,6 @@ $('document').ready(function() {
       $.ajax({ url : url, type : 'POST', contentType : 'application/json', data : JSON.stringify(data) })
       .done(function(result) {
         self.setTrinket(result.data);
-        self._storeEmailToken(result.data && result.data.shortCode, result.emailToken);
         self.postSave().then(function() {
           if (typeof done === 'function') {
             done(self._trinket);
@@ -1438,31 +1435,12 @@ $('document').ready(function() {
       $.ajax({ url : url, type : 'POST', contentType : 'application/json', data : JSON.stringify(data) })
       .done(function(result) {
         self.setTrinket(result.data);
-        self._storeEmailToken(result.data && result.data.shortCode, result.emailToken);
         self.postSave().then(function() {
           if (typeof done === 'function') {
             done(self._trinket);
           }
         });
       });
-    },
-    _storeEmailToken : function(shortCode, token) {
-      var el = $('#emailToken');
-      if (el.length) {
-        el.val(token || '');
-        if (shortCode) el.attr('data-short-code', shortCode);
-      }
-      if (shortCode && token) {
-        try { localStorage.setItem('emailToken:' + shortCode, token); } catch (e) {}
-      }
-    },
-    _getEmailToken : function(shortCode) {
-      var v = $('#emailToken').val();
-      if (v) return v;
-      if (shortCode) {
-        try { return localStorage.getItem('emailToken:' + shortCode) || ''; } catch (e) {}
-      }
-      return '';
     },
     save : function(data, done) {
       var self      = this,
@@ -1632,28 +1610,6 @@ $('document').ready(function() {
         });
       });
     },
-    onEmailClick : function(event) {
-      var self = this;
-      if (event.isDefaultPrevented()) {
-        return;
-      }
-
-      self.getTrinket(function(trinket) {
-        var share = self.getShareInfo(trinket),
-            url   = qualifyUrl(share.url);
-
-        self.$shareUrl.text(url);
-        self.$emailModal.foundation('reveal', 'open');
-
-        self.sendAnalytics('Navigation', {
-          action    : 'View Modal',
-          label     : 'email'
-        }, {
-          name      : 'Snippet Modal Viewed',
-          modalType : 'email'
-        });
-      });
-    },
     getShareInfo : function(trinket) {
       return {
         url : '/' + this.getShareType() + '/' + this.getTrinketIdentifier(trinket)
@@ -1818,55 +1774,6 @@ $('document').ready(function() {
             name      : 'Snippet Notification Clicked'
           });
         });
-      }
-    },
-    onSendEmailClick : function(recaptcha) {
-      var self = this;
-
-      if ($('#share-email').val() && $('#share-yourname').val() && $('#share-youremail').val()){
-        $('.close').click();
-        $('#sendEmail').attr('value', 'Sending ...');
-        $('#sendEmail').addClass('disabled');
-
-        $.post('/api/trinkets/' + self._trinket.id + '/email', {
-          email   : $('#share-email').val(),
-          name    : $('#share-yourname').val(),
-          replyTo : $('#share-youremail').val(),
-          token   : self._getEmailToken(self._trinket && self._trinket.shortCode),
-          'g-recaptcha-response' : recaptcha
-        }).done(function(data) {
-          self.$emailModal.foundation('reveal', 'close');
-
-          var alertBox = '<div data-alert class="alert-box success"> Your email was sent! Thanks for sharing! <a href="#" class="close">&times;</a></div>';
-          $('#flashMessage').show();
-          $('#flashContent').html(alertBox);
-          $(document).foundation('alert', 'reflow');
-
-          $('#share-email').val('');
-          setTimeout(function() {
-            $('#flashMessage .close').trigger('click');
-          }, 3000);
-
-          self.sendAnalytics('Shares', {
-            action    : 'Send Email'
-          }, {
-            name      : 'Snippet Email Sent'
-          });
-        }).fail(function(jqXHR, textStatus, errorThrown) {
-          self.$emailModal.foundation('reveal', 'close');
-
-          var alertBox = '<div data-alert class="alert-box warning"> There was a problem sending your email. Please try again later. <a href="#" class="close">&times;</a></div>';
-          $('#flashMessage').show();
-          $('#flashContent').html(alertBox);
-          $(document).foundation('alert', 'reflow');
-        }).always(function() {
-          $('#sendEmail').attr('value', 'Send');
-          $('#sendEmail').removeClass('disabled');
-        });
-      } else {
-        var alertBox = '<div data-alert class="alert-box warning"> Please complete all fields to send your email. <a href="#" class="close">&times;</a></div>';
-        $('#emailAlert').show().html(alertBox);
-        $(document).foundation('alert');
       }
     },
     getAnalyticsCategory : function() {
