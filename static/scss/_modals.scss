@@ -1,4 +1,4 @@
-#embedModal, #shareModal, #emailModal, #publishModal {
+#embedModal, #shareModal, #publishModal {
   position: fixed;
   overflow: auto;
   &.reveal-modal {
@@ -27,11 +27,5 @@
   }
   #slug-icon-status {
     line-height: 2.5rem;
-  }
-}
-
-#emailModal {
-  .first-row {
-    margin-bottom: rem-calc(12px);
   }
 }
