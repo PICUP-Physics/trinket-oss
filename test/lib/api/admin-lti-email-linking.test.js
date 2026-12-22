@@ -174,7 +174,7 @@ describe('LMS registrations admin page', () => {
 
     const html = await page();
     expect(html).toContain('Link existing accounts by email');
-    expect(html).toMatch(/<input type="checkbox" class="lti-link-email"\s*>/);
+    expect(html).toMatch(/<input type="checkbox" class="lti-link-email" autocomplete="off"\s*>/);
   });
 
   it('escapes platform values', async () => {
@@ -192,8 +192,9 @@ describe('LMS registrations admin page', () => {
     const calls = [];
     const asked = [];
     window.confirm = (message) => { asked.push(message); return confirmed; };
-    window.fetch = (url, opts) => new Promise((resolve) => {
+    window.fetch = (url, opts) => new Promise((resolve, reject) => {
       calls.push({ url, body: JSON.parse(opts.body),
+        fail: () => reject(new TypeError('Failed to fetch')),
         reply: (json) => resolve({ ok: true, json: () => Promise.resolve(json) }) });
     });
     const script = Array.from(window.document.querySelectorAll('script'))
@@ -264,5 +265,117 @@ describe('LMS registrations admin page', () => {
     expect(approve.disabled).toBe(false);
     expect(approve.textContent).toBe('Approve');
     expect(document.body.textContent).toContain('Could not save. Try again.');
+  });
+
+  const CONFIRM_TEXT =
+    "Turn this on only for an LMS run by an institution that verifies its users' email addresses. " +
+    'People launching from this LMS will be signed in to the existing trinket account with the same email.';
+
+  it('asks before approving with linking ticked, and does nothing if refused', async () => {
+    await seedPlatform({ status: 'pending' });
+    const { document, calls, asked } = await inBrowser({ confirmed: false });
+    const box     = document.querySelector('.lti-link-email');
+    const approve = document.querySelector('.lti-approve');
+    box.checked = true;
+
+    approve.click();
+    expect(asked).toEqual([CONFIRM_TEXT]);
+    expect(calls.length).toBe(0);
+    expect(approve.disabled).toBe(false);
+    expect(approve.textContent).toBe('Approve');
+    expect(document.querySelector('.lti-reject').disabled).toBe(false);
+    expect(box.disabled).toBe(false);
+    expect(box.checked).toBe(true);
+  });
+
+  it('approves with linking once confirmed', async () => {
+    await seedPlatform({ status: 'pending' });
+    const { document, calls, asked } = await inBrowser();
+    document.querySelector('.lti-link-email').checked = true;
+
+    document.querySelector('.lti-approve').click();
+    expect(asked).toEqual([CONFIRM_TEXT]);
+    expect(calls[0].body.linkAccountsByEmail).toBe(true);
+  });
+
+  it('approves without asking when linking is not ticked', async () => {
+    await seedPlatform({ status: 'pending' });
+    const { document, calls, asked } = await inBrowser();
+
+    document.querySelector('.lti-approve').click();
+    expect(asked).toEqual([]);
+    expect(calls[0].body.linkAccountsByEmail).toBe(false);
+  });
+
+  async function expectAnnouncedFailure(row, button, calls) {
+    button.click();
+    calls[0].reply({});
+    await settled();
+    const alert = row.querySelector('[role="alert"]');
+    expect(alert.textContent).toBe('Could not save. Try again.');
+
+    button.click();
+    expect(alert.textContent).toBe('');   // cleared as the next attempt starts
+    calls[1].reply({ ok: true, linkAccountsByEmail: true });
+    await settled();
+    expect(alert.textContent).toBe('');
+  }
+
+  it('announces a failed save on an active connection', async () => {
+    await seedPlatform();
+    const { document, calls } = await inBrowser();
+    const row = document.querySelector('tr[data-linking]');
+    await expectAnnouncedFailure(row, row.querySelector('.lti-linking-toggle'), calls);
+  });
+
+  it('announces a failed save on a pending registration', async () => {
+    await seedPlatform({ status: 'pending' });
+    const { document, calls } = await inBrowser();
+    const row = document.querySelector('.lti-approve').closest('tr');
+    await expectAnnouncedFailure(row, row.querySelector('.lti-reject'), calls);
+  });
+
+  it('keeps the browser from restoring control state after a reload', async () => {
+    await seedPlatform({ status: 'pending' });
+    await seedPlatform({ issuer: 'https://moodle.test' });
+    const document = new JSDOM(await page()).window.document;
+
+    const controls = Array.from(document.querySelectorAll('#lti-registrations table input, #lti-registrations table button'));
+    expect(controls.length).toBe(4);   // checkbox, Approve, Reject, linking switch
+    for (const control of controls) {
+      expect(control.getAttribute('autocomplete')).toBe('off');
+    }
+  });
+
+  it('turns linking off', async () => {
+    await seedPlatform({ linkAccountsByEmail: true });
+    const { document, calls } = await inBrowser();
+    const row    = document.querySelector('tr[data-linking]');
+    const button = row.querySelector('.lti-linking-toggle');
+
+    button.click();
+    expect(calls[0].body).toEqual({ issuer: ISS, clientId: CID, on: false });
+    calls[0].reply({ ok: true, linkAccountsByEmail: false });
+    await settled();
+    expect(row.querySelector('.lti-linking-state').textContent).toBe('Off');
+    expect(row.dataset.linking).toBe('off');
+    expect(button.textContent).toBe('Turn on');
+    expect(button.disabled).toBe(false);
+  });
+
+  it('recovers when the request itself fails', async () => {
+    await seedPlatform({ linkAccountsByEmail: true });
+    const { document, calls } = await inBrowser();
+    const row    = document.querySelector('tr[data-linking]');
+    const button = row.querySelector('.lti-linking-toggle');
+
+    button.click();
+    calls[0].fail();
+    await settled();
+    expect(row.querySelector('[role="alert"]').textContent).toBe('Could not save. Try again.');
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toBe('Turn off');
+    expect(row.querySelector('.lti-linking-state').textContent).toBe('On');
+    expect(row.dataset.linking).toBe('on');
   });
 });

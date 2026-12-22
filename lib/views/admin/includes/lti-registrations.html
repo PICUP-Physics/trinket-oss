@@ -31,9 +31,9 @@
           {% endif %}
         </td>
         <td>
-          <label><input type="checkbox" class="lti-link-email"> Link existing accounts by email</label>
-          <button type="button" class="button tiny lti-approve">Approve</button>
-          <button type="button" class="button tiny alert lti-reject">Reject</button>
+          <label><input type="checkbox" class="lti-link-email" autocomplete="off"> Link existing accounts by email</label>
+          <button type="button" class="button tiny lti-approve" autocomplete="off">Approve</button>
+          <button type="button" class="button tiny alert lti-reject" autocomplete="off">Reject</button>
           <div class="lti-error" role="alert"></div>
         </td>
       </tr>
@@ -63,7 +63,7 @@
         <td>{{ p.initiatedByEmail or '—' }}</td>
         <td>
           <span class="lti-linking-state" aria-live="polite">{% if p.linkAccountsByEmail %}On{% else %}Off{% endif %}</span>
-          <button type="button" class="button tiny lti-linking-toggle">{% if p.linkAccountsByEmail %}Turn off{% else %}Turn on{% endif %}</button>
+          <button type="button" class="button tiny lti-linking-toggle" autocomplete="off">{% if p.linkAccountsByEmail %}Turn off{% else %}Turn on{% endif %}</button>
           <div class="lti-error" role="alert"></div>
         </td>
       </tr>
@@ -110,7 +110,10 @@
   function review(button, action) {
     var row = button.closest('tr');
     var extra = { action: action };
-    if (action === 'approve') extra.linkAccountsByEmail = row.querySelector('.lti-link-email').checked;
+    if (action === 'approve') {
+      extra.linkAccountsByEmail = row.querySelector('.lti-link-email').checked;
+      if (extra.linkAccountsByEmail && !confirm(CONFIRM_ON)) return;
+    }
     var restore = saving(row, button);
     post('/admin/lti-registrations/activate', row, extra)
       .then(function(){
