@@ -6,7 +6,10 @@
 // the current linking rule (docs/lti/LTI-SPEC.md §8.2) would not link today, so a
 // site admin can look each one over. Links the rule covers are only counted.
 // Turn "Link existing accounts by email" on for the platforms you trust first
-// (/admin/lti-registrations); their links then drop off this list.
+// (/admin/lti-registrations); their links then drop off this list. Platforms that
+// share an issuer (every cloud Canvas does) cannot be told apart from an identity,
+// so their links stay listed until all of them allow the link.
+// The "linked" date is when the identity row was last written.
 //
 // READ-ONLY: it changes nothing. On Firestore it reads each LTI identity once,
 // each account an identity points at once, and each platform and LTI 1.1 key once.
@@ -30,7 +33,12 @@ process.env.NODE_CONFIG = process.env.NODE_CONFIG ||
   JSON.stringify({ db: { backend: 'firestore', firestore: { projectId: projectId } } });
 
 require('../config/db');   // connects MongoDB when that backend is configured; no-op on Firestore
+var dbConfig = require('config').db;
 var report = require('../lib/util/ltiEmailLinkReport');
+
+// name the database on stderr, so it is seen even when stdout goes to a file
+console.error('Database: ' + dbConfig.backend +
+  (dbConfig.backend === 'firestore' ? ', project ' + ((dbConfig.firestore || {}).projectId || projectId) : ''));
 
 var asJson = process.argv.indexOf('--json') >= 0;
 var emails = process.argv.indexOf('--emails') >= 0;

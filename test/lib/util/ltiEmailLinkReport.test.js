@@ -131,7 +131,7 @@ describe('ltiEmailLinkReport', () => {
     await linked(iss, await account());
     const rows = await rowsFor(iss);
     expect(rows.length).toBe(1);
-    expect(rows[0].reason).toBe('no connection record');
+    expect(rows[0].reason).toBe('no active connection record');
   });
 
   it('does not list an identity that created its own account', async () => {
@@ -160,11 +160,57 @@ describe('ltiEmailLinkReport', () => {
     expect(rows[0]).toMatchObject({ userId: String(created.id), accountSource: 'lti' });
   });
 
-  it('accepts a link when any platform registered for the issuer allows it', async () => {
+  it('lists a link when only some of the platforms sharing its issuer allow it', async () => {
     const off = await platform();
     await platform({ issuer: off.issuer, linkAccountsByEmail: true });
     await linked(off.issuer, await account());
-    expect(await rowsFor(off.issuer)).toEqual([]);
+
+    const rows = await rowsFor(off.issuer);
+    expect(rows.length).toBe(1);
+    expect(rows[0].reason).toBe('allowed by only 1 of the 2 platforms sharing this issuer');
+  });
+
+  it('does not list a link when every platform sharing its issuer allows it', async () => {
+    const one = await platform({ linkAccountsByEmail: true });
+    await platform({ issuer: one.issuer, linkAccountsByEmail: true });
+    await linked(one.issuer, await account());
+    expect(await rowsFor(one.issuer)).toEqual([]);
+  });
+
+  it('ignores a platform that is not active', async () => {
+    const active = await platform();
+    await platform({ issuer: active.issuer, linkAccountsByEmail: true, status: 'pending' });
+    await linked(active.issuer, await account());
+    expect((await rowsFor(active.issuer))[0].reason).toBe('linking is off for this platform');
+
+    const pendingOnly = await platform({ linkAccountsByEmail: true, status: 'pending' });
+    await linked(pendingOnly.issuer, await account());
+    expect((await rowsFor(pendingOnly.issuer))[0].reason).toBe('no active connection record');
+  });
+
+  it('orders the identities on an account by when each was last written, not by the created field', () => {
+    const lti = { id: 'lti1', username: 'lti1', email: 'real@example.com', source: 'lti', hasRole: () => false };
+    const started = new Date(Date.UTC(2026, 0, 1));
+    const data = {
+      identities: [
+        // attached later, but its created field is older (or the same) than the creator's
+        { iss: 'https://late.example', sub: 's2', userId: 'lti1', created: started, lastUpdated: new Date(Date.UTC(2026, 2, 1)) },
+        { iss: 'https://first.example', sub: 's1', userId: 'lti1', created: new Date(Date.UTC(2026, 1, 1)), lastUpdated: new Date(Date.UTC(2026, 1, 1)) }
+      ],
+      users: [lti],
+      platforms: [
+        { issuer: 'https://first.example', clientId: 'c1', status: 'active' },
+        { issuer: 'https://late.example', clientId: 'c2', status: 'active' }
+      ],
+      consumers: []
+    };
+    const result = report.classify(data);
+    expect(result.rows.map((r) => r.iss)).toEqual(['https://late.example']);
+    expect(result.rows[0].linkedOn).toBe('2026-03-01');
+    expect(result.summary.createdOwnAccount).toBe(1);
+
+    data.identities[1].created = started;   // same created value on both
+    expect(report.classify(data).rows.map((r) => r.iss)).toEqual(['https://late.example']);
   });
 
   it('counts identities whose account no longer exists without listing them', async () => {
@@ -185,11 +231,11 @@ describe('ltiEmailLinkReport', () => {
     const at = (n) => new Date(Date.UTC(2026, 0, n));
     const data = {
       identities: [
-        { iss: 'https://a.example', sub: 's1', userId: 'u1', created: at(1) },
-        { iss: 'https://a.example', sub: 's2', userId: 'admin1', created: at(2) },
-        { iss: 'https://a.example', sub: 's3', userId: 'lti1', created: at(3) },
-        { iss: 'https://b.example', sub: 's4', userId: 'u2', created: at(4) },
-        { iss: 'https://a.example', sub: 's5', userId: 'nobody', created: at(5) }
+        { iss: 'https://a.example', sub: 's1', userId: 'u1', lastUpdated: at(1) },
+        { iss: 'https://a.example', sub: 's2', userId: 'admin1', lastUpdated: at(2) },
+        { iss: 'https://a.example', sub: 's3', userId: 'lti1', lastUpdated: at(3) },
+        { iss: 'https://b.example', sub: 's4', userId: 'u2', lastUpdated: at(4) },
+        { iss: 'https://a.example', sub: 's5', userId: 'nobody', lastUpdated: at(5) }
       ],
       users: [person('u1', false, 'firebase'), person('admin1', true, 'firebase'),
               person('lti1', false, 'lti'), person('u2', false, 'firebase')],
@@ -213,10 +259,10 @@ describe('ltiEmailLinkReport', () => {
     const person = (id, admin) => ({ id: id, username: id, email: id + '@example.com', source: 'firebase', hasRole: () => admin });
     const result = report.classify({
       identities: [
-        { iss: 'https://a.example', sub: 's1', userId: 'zed', created: new Date(1) },
-        { iss: 'https://b.example', sub: 's2', userId: 'bob', created: new Date(2) },
-        { iss: 'https://b.example', sub: 's3', userId: 'root', created: new Date(3) },
-        { iss: 'https://a.example', sub: 's4', userId: 'amy', created: new Date(4) }
+        { iss: 'https://a.example', sub: 's1', userId: 'zed', lastUpdated: new Date(1) },
+        { iss: 'https://b.example', sub: 's2', userId: 'bob', lastUpdated: new Date(2) },
+        { iss: 'https://b.example', sub: 's3', userId: 'root', lastUpdated: new Date(3) },
+        { iss: 'https://a.example', sub: 's4', userId: 'amy', lastUpdated: new Date(4) }
       ],
       users: [person('zed', false), person('bob', false), person('root', true), person('amy', false)],
       platforms: [
@@ -255,6 +301,18 @@ describe('ltiEmailLinkReport', () => {
     expect(text).not.toContain('@');
   });
 
+  it('says so when the database holds no identities at all', () => {
+    const text = report.format({
+      rows: [],
+      summary: {
+        identities: 0, accounts: 0, platforms: 0, keys: 0, documentsRead: 0,
+        createdOwnAccount: 0, coveredByRule: 0, listed: 0, accountMissing: 0
+      }
+    });
+    expect(text).toContain('No LTI identities found');
+    expect(text).not.toContain('Nothing to list');
+  });
+
   it('says so when nothing is listed', () => {
     const text = report.format({
       rows: [],
@@ -264,6 +322,7 @@ describe('ltiEmailLinkReport', () => {
       }
     });
     expect(text).toContain('Nothing to list');
+    expect(text).not.toContain('No LTI identities');
     expect(text).toContain('1 platform,');
   });
 });
