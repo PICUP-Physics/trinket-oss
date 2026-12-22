@@ -31,8 +31,40 @@
           {% endif %}
         </td>
         <td>
-          <button class="button tiny lti-approve">Approve</button>
-          <button class="button tiny alert lti-reject">Reject</button>
+          <label><input type="checkbox" class="lti-link-email"> Link existing accounts by email</label>
+          <button type="button" class="button tiny lti-approve">Approve</button>
+          <button type="button" class="button tiny alert lti-reject">Reject</button>
+          <div class="lti-error" role="alert"></div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <h5>Active LMS connections</h5>
+  {% if not data.activePlatforms or data.activePlatforms.length == 0 %}
+    <p>No active LMS connections.</p>
+  {% else %}
+  <table class="full-width">
+    <thead>
+      <tr>
+        <th>LMS</th>
+        <th>Issuer</th>
+        <th>Set up by</th>
+        <th>Email linking</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for p in data.activePlatforms %}
+      <tr data-issuer="{{ p.issuer }}" data-client-id="{{ p.clientId }}" data-linking="{% if p.linkAccountsByEmail %}on{% else %}off{% endif %}">
+        <td>{{ p.productFamily or p.name or '—' }}</td>
+        <td><code>{{ p.issuer }}</code></td>
+        <td>{{ p.initiatedByEmail or '—' }}</td>
+        <td>
+          <span class="lti-linking-state" aria-live="polite">{% if p.linkAccountsByEmail %}On{% else %}Off{% endif %}</span>
+          <button type="button" class="button tiny lti-linking-toggle">{% if p.linkAccountsByEmail %}Turn off{% else %}Turn on{% endif %}</button>
+          <div class="lti-error" role="alert"></div>
         </td>
       </tr>
     {% endfor %}
@@ -42,20 +74,79 @@
 </div>
 <script>
 (function(){
-  function act(row, action){
-    fetch('/admin/lti-registrations/activate', {
+  var SAVE_FAILED = 'Could not save. Try again.';
+  var CONFIRM_ON = "Turn this on only for an LMS run by an institution that verifies its users' email addresses. People launching from this LMS will be signed in to the existing trinket account with the same email.";
+
+  // Resolves only for a response body with ok: true.
+  function post(url, row, extra) {
+    var body = { issuer: row.dataset.issuer, clientId: row.dataset.clientId };
+    for (var key in extra) body[key] = extra[key];
+    return fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ issuer: row.dataset.issuer, clientId: row.dataset.clientId, action: action })
-    }).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(res){ if (!res || !res.ok) throw new Error('rejected'); row.parentNode.removeChild(row); }).catch(function(e){ alert('Could not update registration: ' + e.message); });
+      body: JSON.stringify(body)
+    }).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(res){ if (!res || !res.ok) throw new Error('rejected'); return res; });
   }
+
+  // Disables the row's controls and relabels the pressed button; returns a function that undoes it.
+  function saving(row, button) {
+    var controls = row.querySelectorAll('button, input');
+    var label = button.textContent;
+    row.querySelector('.lti-error').textContent = '';
+    controls.forEach(function(c){ c.disabled = true; });
+    button.textContent = 'Saving…';
+    return function(){
+      controls.forEach(function(c){ c.disabled = false; });
+      button.textContent = label;
+    };
+  }
+
+  function failed(row, restore) {
+    restore();
+    row.querySelector('.lti-error').textContent = SAVE_FAILED;
+  }
+
+  function review(button, action) {
+    var row = button.closest('tr');
+    var extra = { action: action };
+    if (action === 'approve') extra.linkAccountsByEmail = row.querySelector('.lti-link-email').checked;
+    var restore = saving(row, button);
+    post('/admin/lti-registrations/activate', row, extra)
+      .then(function(){
+        // an approved platform moves to the active list, which the server renders
+        if (action === 'approve') window.location.reload();
+        else row.parentNode.removeChild(row);
+      })
+      .catch(function(){ failed(row, restore); });
+  }
+
+  function toggleLinking(button) {
+    var row = button.closest('tr');
+    var on = row.dataset.linking !== 'on';
+    if (on && !confirm(CONFIRM_ON)) return;
+    var restore = saving(row, button);
+    post('/admin/lti-registrations/email-linking', row, { on: on })
+      .then(function(res){
+        var now = res.linkAccountsByEmail === true;
+        restore();
+        row.dataset.linking = now ? 'on' : 'off';
+        row.querySelector('.lti-linking-state').textContent = now ? 'On' : 'Off';
+        button.textContent = now ? 'Turn off' : 'Turn on';
+      })
+      .catch(function(){ failed(row, restore); });
+  }
+
   document.querySelectorAll('.lti-approve').forEach(function(b){
-    b.addEventListener('click', function(){ act(this.closest('tr'), 'approve'); });
+    b.addEventListener('click', function(){ review(this, 'approve'); });
   });
   document.querySelectorAll('.lti-reject').forEach(function(b){
     b.addEventListener('click', function(){
-      if (confirm('Reject and delete this pending registration?')) act(this.closest('tr'), 'reject');
+      if (confirm('Reject and delete this pending registration?')) review(this, 'reject');
     });
+  });
+  document.querySelectorAll('.lti-linking-toggle').forEach(function(b){
+    b.addEventListener('click', function(){ toggleLinking(this); });
   });
 })();
 </script>
