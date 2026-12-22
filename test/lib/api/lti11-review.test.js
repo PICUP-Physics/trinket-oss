@@ -11,6 +11,7 @@ const config   = require('config');
 const defaults = require('../../helpers/defaults');
 const LtiConsumer = require('../../../lib/models/ltiConsumer');
 const Trinket  = require('../../../lib/models/trinket');
+const User     = require('../../../lib/models/user');
 const v        = require('../../../lib/util/lti11Verify');
 const publicHostname = require('../../../lib/util/publicHostname');
 const ltiReview = require('../../../lib/util/ltiReview');
@@ -42,8 +43,10 @@ function signedReviewLaunch(path, consumer, extra) {
 }
 
 async function seedConsumer() {
+  const owner = await User.findByLogin(defaults.user.email);
   const c = new LtiConsumer({ key: 'rev-' + Math.random().toString(36).slice(2, 10),
-                              secret: 'shhh-' + Math.random().toString(36).slice(2), name: 'review test' });
+                              secret: 'shhh-' + Math.random().toString(36).slice(2), name: 'review test',
+                              ownerUserId: owner.id });
   await c.save();
   return c;
 }

@@ -22,6 +22,7 @@ const ltiVerify   = require('../../../lib/util/ltiVerify');
 const ltiKeys     = require('../../../lib/util/ltiKeys');
 const LtiPlatform = require('../../../lib/models/ltiPlatform');
 const LtiConsumer = require('../../../lib/models/ltiConsumer');
+const User        = require('../../../lib/models/user');
 const v11         = require('../../../lib/util/lti11Verify');
 const lti11DeepLinking = require('../../../lib/util/lti11DeepLinking');
 const publicHostname = require('../../../lib/util/publicHostname');
@@ -82,7 +83,7 @@ async function seedPlatform() {
     issuer: ISS, clientId: CID,
     authLoginUrl: ISS + '/api/lti/authorize_redirect',
     jwksUrl: ISS + '/api/lti/security/jwks',
-    deploymentIds: [DEP], status: 'active', trustEmail: true,
+    deploymentIds: [DEP], status: 'active', linkAccountsByEmail: true,
     name: 'Test Canvas DL', productFamily: 'canvas'
   });
   await p.save();
@@ -304,8 +305,10 @@ describe('deep-link context survives a refused launch cookie (LTI 1.1)', () => {
   beforeEach(() => { flow.cookies = {}; });
 
   async function seedConsumer() {
+    const instructor = await User.findByLogin(defaults.user.email);
     const c = new LtiConsumer({ key: 'dlctx-' + Math.random().toString(36).slice(2, 10),
-                                secret: 'shhh-' + Math.random().toString(36).slice(2), name: 'deep link ctx test' });
+                                secret: 'shhh-' + Math.random().toString(36).slice(2), name: 'deep link ctx test',
+                                ownerUserId: instructor.id });
     await c.save();
     return c;
   }
@@ -637,7 +640,8 @@ describe('relaying the LMS return into the frame', () => {
       config.app.url, publicHostname.resolve);
     const owner = await ownerSession();
     const consumer = new LtiConsumer({ key: 'dlrelay-' + Math.random().toString(36).slice(2, 10),
-                                       secret: 'shhh-' + Math.random().toString(36).slice(2), name: 'relay test' });
+                                       secret: 'shhh-' + Math.random().toString(36).slice(2), name: 'relay test',
+                                       ownerUserId: (await User.findByLogin(defaults.user.email)).id });
     await consumer.save();
     const p = {
       lti_message_type: 'ContentItemSelectionRequest', lti_version: 'LTI-1p0',
