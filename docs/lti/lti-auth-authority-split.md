@@ -15,7 +15,9 @@ One knob (`config.lti.instructorAuthority`) drives one seam function
    Partially split already: it passes only `{ email }` (no `lmsTeacher`), so
    a bare trust-platform deploy fails closed for registration.
 2. **Global `isInstructor`** — provisioned onto the user at LTI launch
-   (site-wide powers: create courses, import, etc.).
+   (site-wide powers: create courses, import, etc.). A launch sets it when it
+   creates the account and keeps it current on accounts LTI created; accounts
+   created by sign-up keep the value they had.
 3. **Course role at launch** — `course-admin` iff the LMS role claim says
    teacher *and* the authority agrees; otherwise `course-student`.
 

@@ -14,7 +14,7 @@ Read this before touching any auth gate.
 | **`hasRole("admin")`** | the `admin` role in the **user doc** (`context:"site"`) | the `/admin` area, the Admin nav link, impersonation, view-as-user |
 | **`adminEmails` allowlist** | `config.auth.adminEmails` / env `ADMIN_EMAILS` | a **seed only** — see below. Not a per-request gate. |
 | **approved-instructor list** | instructormi **Datastore** (gcr) / `LTI_INSTRUCTOR_EMAILS` (oss) | course creation, the LTI instructor-authority seam, signup approval |
-| **`user.isInstructor`** | boolean flag on the user doc (stamped at signup / LTI launch) | `userCanCreateCourse` |
+| **`user.isInstructor`** | boolean flag on the user doc (stamped at signup; an LTI launch sets it only on accounts LTI created) | `userCanCreateCourse` |
 | **`user.approved`** | boolean flag on the user doc | `isApproved` — whether the user can edit/fork trinkets |
 | **`hasRole("disabled")`** | `disabled` role in the user doc | *negative* — blocks the account |
 | **`loggedInAs()`** | `_realUserId` on the session user | admin impersonation ("Login as") |

@@ -131,22 +131,35 @@ Primary key is **`(iss, sub)`** — the platform issuer + stable per-platform su
 key on email (LTI email may be absent or shared as private). Store email/name when provided.
 
 ### 8.2 Lookup / create / link
-trinket `User.email` is `required` + `unique`, so email is a safe linking signal *on top of*
-the `(iss, sub)` identity. Order:
+trinket `User.email` is `required` + `unique`. The durable identity is `(iss, sub)`; an email
+match is used to link only in the cases below. Order:
 
 1. **`LtiUserIdentity(iss, sub)` exists** → use that user. (Returning launch; survives LMS email
-   changes.)
-2. **Else, launch provides `email` matching an existing trinket `User`** (`findByLogin`) →
-   **link**: create `LtiUserIdentity(iss, sub)` pointing at the existing user. Don't duplicate.
-3. **Else** → create a new `User` (username uniquified; email/name from the launch) + the
-   `LtiUserIdentity` link.
+   changes, and is unaffected by the linking setting.)
+2. **Else, the launch `email` matches an existing trinket `User`** (`findByLogin`) **and linking
+   is allowed** → **link**: create `LtiUserIdentity(iss, sub)` pointing at the existing user.
+   Linking is allowed (`lib/util/ltiEmailLink.js`) when either
+   - the account set up the connection: for LTI 1.1 the key's `ownerUserId`; for LTI 1.3 the
+     platform's `initiatedByEmail` equals the account's email (case-insensitive); or
+   - the LTI 1.3 platform has **`linkAccountsByEmail: true`** and the account is not a site admin.
 
-This **bypasses** the `auth.js` roster-email gate — LTI is its own trusted provisioning path.
+   LTI 1.1 keys have no such setting, so only the key's owner is linked.
+3. **Else** → create a new `User` (username uniquified; name from the launch) + the
+   `LtiUserIdentity` link. When the launch email already belongs to an account that was not
+   linked in step 2, the new user gets the per-identity placeholder email
+   (`lti-<hash>@lti.local`), because `User.email` is unique. The same placeholder is used when
+   the launch carries no email.
 
-**Email-link trust:** step 2 trusts the platform's `email` assertion (LTI has no standard
-`email_verified` claim). Safe for a trusted institutional platform; riskier with self-set/
-unverified LMS emails or many platforms. Gate it with a per-platform **`LtiPlatform.trustEmail`**
-flag (default **on**); when off, skip step 2 (only `(iss, sub)` links, never email).
+This **bypasses** the `auth.js` roster-email gate — LTI is its own provisioning path.
+
+**Per-platform setting:** `LtiPlatform.linkAccountsByEmail` (default **off**) is set by a site
+admin on `/admin/lti-registrations`, either when approving a pending platform or later from the
+list of active connections. Turn it on only for an LMS run by an institution that verifies its
+users' email addresses (LTI has no standard `email_verified` claim).
+
+**Flags on an existing account:** a launch raises `approved` to true if it is not already, and
+changes `isInstructor` only on accounts LTI created (`source: 'lti'`). Accounts created by
+sign-up keep the `isInstructor` value they had.
 
 ### 8.3 Enrollment
 Enroll the user in the launch's course (`LtiResourceLink.courseId`) if not already a member,
@@ -180,7 +193,7 @@ Follow the existing `lib/models/*` pattern (works on the Firestore backend).
   installs of the same LMS software = two records): `issuer`, `clientId`, `authLoginUrl`
   (platform OIDC auth endpoint), `authTokenUrl` (for later AGS), `jwksUrl`,
   `deploymentIds: [String]` (one `clientId` can be deployed several times), `name`,
-  `trustEmail: Boolean` (default true; gates email-linking, §8.2). Indexed by `issuer`(+`clientId`).
+  `linkAccountsByEmail: Boolean` (default false; allows email-linking, §8.2). Indexed by `issuer`(+`clientId`).
   Note: trinket's **own** Tool keypair/JWKS is single and shared across *all* platforms — only
   the platform registration is per-instance.
 - **`LtiResourceLink`** — `platformId`, `resourceLinkId`, `contextId`, `courseId`,
@@ -294,8 +307,8 @@ controller, validation, provisioning, and models stay backend-neutral.
 - Multi-tenant platform management: script-seeded for v1, but who administers `LtiPlatform`
   records long-term — an admin UI?
 - ~~Username/email collisions when provisioning~~ **Decided:** key on `(iss, sub)`, link to an
-  existing account when the launch email matches (email is `unique`), gated by
-  `LtiPlatform.trustEmail` (§8.2).
+  existing account when the launch email matches (email is `unique`) and linking is allowed
+  for that connection (`LtiPlatform.linkAccountsByEmail` or the connection's owner, §8.2).
 - Whether the assignment placement should pre-create an AGS line item now (even unused) to
   ease the later AGS phase.
 - Upstream: the facade seam (§10.1) makes this portable to trinket-oss — the only remaining
