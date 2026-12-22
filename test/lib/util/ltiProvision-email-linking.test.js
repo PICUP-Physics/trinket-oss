@@ -7,6 +7,8 @@ const ltiProvision    = require('../../../lib/util/ltiProvision');
 const User            = require('../../../lib/models/user');
 const LtiUserIdentity = require('../../../lib/models/ltiUserIdentity');
 
+const crypto          = require('crypto');
+
 const ISS = 'https://lms.example';
 const PLACEHOLDER = /^lti-[0-9a-f]{16}@lti\.local$/;
 const uniq = () => Math.random().toString(36).slice(2, 10);
@@ -29,6 +31,29 @@ function claimsFor(email) {
 }
 
 const launch = (claims, platform) => ltiProvision.provisionUser(claims, platform, {});
+
+const placeholderFor = (claims) => 'lti-' + crypto.createHash('sha1')
+  .update(claims.iss + '|' + claims.sub).digest('hex').slice(0, 16) + '@lti.local';
+
+// An account left behind with the launch's placeholder email and no identity row.
+async function placeholderAccount(claims, source) {
+  const user = new User({
+    email: placeholderFor(claims),
+    username: 'left-' + uniq(),
+    fullname: 'Launch Person',
+    source: source
+  });
+  await user.save();
+  return user;
+}
+
+async function expectReused(claims, user, seeded) {
+  expect(String(user.id)).toBe(String(seeded.id));
+  const holders = await User.model.find({ email: placeholderFor(claims) });
+  expect(holders.length).toBe(1);
+  const identity = await LtiUserIdentity.findByIssSub(claims.iss, claims.sub);
+  expect(identity.userId).toBe(String(seeded.id));
+}
 
 async function expectSeparateAccount(claims, user, existing) {
   expect(String(user.id)).not.toBe(String(existing.id));
@@ -121,5 +146,35 @@ describe('ltiProvision links by email only when allowed', () => {
     const user = await launch(claims, { linkAccountsByEmail: true });
     expect(user.email).toMatch(PLACEHOLDER);
     expect(user.source).toBe('lti');
+  });
+
+  it('reuses the placeholder account when the launch email may not be linked', async () => {
+    const existing = await existingUser();
+    const claims = claimsFor(existing.email);
+    const seeded = await placeholderAccount(claims, 'lti');
+    const user = await launch(claims, { issuer: ISS });
+    await expectReused(claims, user, seeded);
+  });
+
+  it('reuses the placeholder account when the launch carries no email', async () => {
+    const claims = claimsFor(undefined);
+    const seeded = await placeholderAccount(claims, 'lti');
+    const user = await launch(claims, { issuer: ISS });
+    await expectReused(claims, user, seeded);
+  });
+
+  it('does not take over a placeholder-email account that LTI did not create', async () => {
+    // Dropping the test database removes the indexes; restore them where the backend has any.
+    if (User.model.syncIndexes) await User.model.syncIndexes();
+    const claims = claimsFor(undefined);
+    const seeded = await placeholderAccount(claims, 'firebase');
+    const attempt = launch(claims, { issuer: ISS });
+    if (User.model.syncIndexes) {
+      // the unique email index refuses the second account
+      await expect(attempt).rejects.toThrow(/E11000 duplicate key/);
+      expect(await LtiUserIdentity.findByIssSub(claims.iss, claims.sub)).toBeFalsy();
+    } else {
+      expect(String((await attempt).id)).not.toBe(String(seeded.id));
+    }
   });
 });
