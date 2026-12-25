@@ -276,6 +276,20 @@ test.describe('Web VPython arithmetic', () => {
     expect(r).toEqual(['0', '-5']);
   });
 
+  // Before rsWVPRunner v3.2.5 each of these was a SyntaxError (vpython/glowscript#219).
+  test('comprehensions can call functions', async ({ page }) => {
+    const r = await runAndRead(page, [
+      'from random import randint',
+      'def f(t):',
+      '    return t*t',
+      'a = [f(i) for i in range(4)]',
+      'b = [randint(1, 6) for i in range(20)]',
+      'c = {i: f(i) for i in range(4)}',
+      'print("R", sum(a), len(b), c[3])',
+    ].join('\n'));
+    expect(r).toEqual(['14', '20', '9']);
+  });
+
   test(`${PASSING.length} expressions give Python's answers`, async ({ page }) => {
     const text = await runProgram(page, tableProgram(PASSING));
     expect(differFromPython(PASSING, text)).toEqual([]);
