@@ -55,7 +55,7 @@ RUN curl -L --silent -o public/components/src-min-noconflict/theme-github.js \
 # to a new runtime: set RSWVPRUNNER_RELEASE and the *_SHA256 values from that
 # release's SHA256SUMS asset. Local dev: scripts/setup-glowscript.sh does this
 # same fetch, parsing these ARGs so the pins cannot drift.
-ARG RSWVPRUNNER_RELEASE=v3.2.5-rc1
+ARG RSWVPRUNNER_RELEASE=v3.2.5
 ARG GLOW_SHA256=529d5a31ffde714b335393bad0055a2ddbc49a2696d0372458493d746f86f32d
 ARG RSCOMPILER_SHA256=446fa3e5513c540478ff4f45a3da79ab490dfa2cbc09420a297eff20b4ae2284
 ARG RSRUN_SHA256=2735844b615f87b4147e9cb2b90bf8a7a15da208fc8876eae469fc98861e429d
