@@ -161,6 +161,22 @@ users' email addresses (LTI has no standard `email_verified` claim).
 changes `isInstructor` only on accounts LTI created (`source: 'lti'`). Accounts created by
 sign-up keep the `isInstructor` value they had.
 
+**Operator notes:**
+- Linking starts **off** for every platform, including those registered before this setting
+  existed. Decide per platform before people launch for the first time.
+- The decision is made once per identity, on its first launch. A person who first launches while
+  linking does not apply, and whose email already belongs to an account, gets a separate account
+  with a placeholder email. Turning linking on later does not join the two (step 1 keeps
+  returning the separate account), and there is no merge.
+- **Moving a course from an LTI 1.1 key to an LTI 1.3 platform:** the issuer changes, so everyone
+  is a new identity on their first launch through the platform, whatever they did through the
+  key. Turn linking on for the platform *before* those first launches; otherwise each person
+  whose email already has an account (including the account their 1.1 launches created) gets a
+  second one. An account that holds a placeholder email cannot be matched by email at all, so
+  its owner gets a new account on the platform either way.
+- `scripts/list-lti-email-links.js` (read-only) lists identities that sit on an account they did
+  not create and that the current rule would not, or might not, link today.
+
 ### 8.3 Enrollment
 Enroll the user in the launch's course (`LtiResourceLink.courseId`) if not already a member,
 reusing the existing course-membership mechanism (`course.addUser` / the invitation
