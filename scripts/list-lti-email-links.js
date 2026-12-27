@@ -5,8 +5,8 @@
 // Lists LTI identities that are linked to an account they did not create and that
 // the current linking rule (docs/lti/LTI-SPEC.md §8.2) would not link today, so a
 // site admin can look each one over. Links the rule covers are only counted.
-// Turn "Link existing accounts by email" on for the platforms you trust first
-// (/admin/lti-registrations); their links then drop off this list. Platforms that
+// Turn email linking on for the platforms and LTI 1.1 keys you trust first
+// (/admin/lti-registrations); the links it covers then drop off this list. Platforms that
 // share an issuer (every cloud Canvas does) cannot be told apart from an identity,
 // so their links stay listed until all of them allow the link.
 // The "linked" date is when the identity row was last written.

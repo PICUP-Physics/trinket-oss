@@ -178,3 +178,75 @@ describe('ltiProvision links by email only when allowed', () => {
     }
   });
 });
+
+// An LTI 1.1 key with "Link existing accounts by email" on links student accounts only.
+describe('an LTI 1.1 key with email linking on', () => {
+  const KEY = { lti11: true, linkAccountsByEmail: true };
+
+  async function withCourseRole(role) {
+    const user = await existingUser();
+    await user.grant(role, 'course', { id: uniq() });
+    return User.findById(user.id);
+  }
+
+  it('links an account with no course roles', async () => {
+    const existing = await existingUser();
+    const user = await launch(claimsFor(existing.email), KEY);
+    expect(String(user.id)).toBe(String(existing.id));
+  });
+
+  it('links an account that is a student in a course', async () => {
+    const existing = await withCourseRole('course-student');
+    const user = await launch(claimsFor(existing.email), KEY);
+    expect(String(user.id)).toBe(String(existing.id));
+  });
+
+  it('does not link when the setting is off', async () => {
+    const existing = await existingUser();
+    const claims = claimsFor(existing.email);
+    await expectSeparateAccount(claims, await launch(claims, { lti11: true }), existing);
+  });
+
+  it('does not link a site admin', async () => {
+    const existing = await existingUser({ admin: true });
+    const claims = claimsFor(existing.email);
+    await expectSeparateAccount(claims, await launch(claims, KEY), existing);
+  });
+
+  it('does not link an account marked as an instructor', async () => {
+    const existing = await existingUser();
+    existing.isInstructor = true;
+    await existing.save();
+    const claims = claimsFor(existing.email);
+    await expectSeparateAccount(claims, await launch(claims, KEY), existing);
+  });
+
+  for (const role of ['course-owner', 'course-admin', 'course-collaborator', 'course-associate']) {
+    it('does not link an account with the ' + role + ' role on any course', async () => {
+      const existing = await withCourseRole(role);
+      await existing.grant('course-student', 'course', { id: uniq() });
+      const claims = claimsFor(existing.email);
+      await expectSeparateAccount(claims, await launch(claims, KEY), existing);
+    });
+  }
+
+  it('does not link when the launch is from a known instructor whose account is not marked yet', async () => {
+    const existing = await existingUser();
+    const claims = claimsFor(existing.email);
+    const user = await ltiProvision.provisionUser(claims, KEY, { isInstructor: true });
+    await expectSeparateAccount(claims, user, existing);
+  });
+
+  it('still links the key\'s owner, whatever their roles', async () => {
+    const existing = await withCourseRole('course-owner');
+    const user = await launch(claimsFor(existing.email), Object.assign({ ownerUserId: existing.id }, KEY));
+    expect(String(user.id)).toBe(String(existing.id));
+  });
+});
+
+it('a 1.3 platform with email linking on still links an instructor', async () => {
+  const existing = await existingUser();
+  await existing.grant('course-owner', 'course', { id: uniq() });
+  const user = await ltiProvision.provisionUser(claimsFor(existing.email), { linkAccountsByEmail: true }, { isInstructor: true });
+  expect(String(user.id)).toBe(String(existing.id));
+});
