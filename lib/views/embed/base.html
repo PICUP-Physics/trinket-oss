@@ -323,7 +323,6 @@
   {% block settings_modal %}{% endblock %}
 
   <ul id="share-options" class="f-dropdown" data-dropdown-content role="menu">
-    {% if emailEnabled %}<li role="menuitem"><a class="menu-button" data-action="sharing.email" role="button"><i class="fa fa-envelope"></i>Email</a></li>{% endif %}
     <li role="menuitem"><a class="menu-button" data-action="sharing.share" role="button"><i class="fa fa-link"></i>Link</a></li>
     <li role="menuitem"><a class="menu-button" data-action="sharing.embed" role="button"><i class="fa fa-code"></i>Embed</a></li>
     {% if downloadable %}

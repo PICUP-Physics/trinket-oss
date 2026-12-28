@@ -274,9 +274,6 @@ var flow = {
     if (query && query.length) u += '?' + querystring.stringify(query);
     return this.get(u);
   },
-  emailTrinket(trinketId, body) {
-    return this.post('/api/trinkets/' + trinketId + '/email', defaults.extend(body || {}, 'recaptcha'));
-  },
   runTrinket(trinketId) { return this.put('/api/trinkets/' + trinketId + '/metrics', { runs: true }); },
   forkTrinket(parentTrinketId, trinketData) {
     return this.post('/api/trinkets/' + parentTrinketId + '/forks', trinketData);

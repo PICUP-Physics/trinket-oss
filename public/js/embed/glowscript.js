@@ -491,7 +491,7 @@ window.TrinketAPI = {
     }
 
     $('#menu').on(
-      'trinket.sharing.share trinket.sharing.embed trinket.sharing.email',
+      'trinket.sharing.share trinket.sharing.embed',
       function(evt) {
         if (api.isModified() && !codeRuns[api.getValue()]) {
           $('#runFirstModal').foundation('reveal', 'open');

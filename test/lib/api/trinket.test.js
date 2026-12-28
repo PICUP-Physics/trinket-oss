@@ -1,17 +1,5 @@
 const flow     = require('../../helpers/flow.cjs');
-const defaults = require('../../helpers/defaults');
 const config   = require('config');
-const jwt      = require('jsonwebtoken');
-const path     = require('path');
-const nunjucks = require('nunjucks');
-const mailer   = require('../../../lib/util/mailer');
-
-// The trinket email controller calls nunjucks.render() (global, synchronous) to
-// render the shareTrinket HTML template. The global nunjucks environment is
-// configured here so the template can be found during tests — the app normally
-// relies on the exports worker calling nunjucks.configure(), which doesn't run
-// in the test process.
-nunjucks.configure(path.join(__dirname, '../../../lib/views'));
 
 // Reset the per-user cookie jar before each test — the 2a harness drops and
 // recreates the DB per test, so any cached session would point at a dead user.
@@ -22,15 +10,6 @@ beforeEach(() => {
 describe('Trinket Creation', () => {
   describe('When creating a new trinket', () => {
     let trinketId, trinketShortCode, trinketLang;
-
-    // Stub mailer so the email endpoint can run its full flow.
-    // isConfigured() returns false in test env (empty host/from in default.yaml),
-    // which makes the handler short-circuit before calling send(). Both are spied
-    // here so the "share with token" test can assert mailer.send was invoked.
-    beforeEach(() => {
-      vi.spyOn(mailer, 'isConfigured').mockReturnValue(true);
-      vi.spyOn(mailer, 'send').mockResolvedValue(undefined);
-    });
 
     // The HTML view/embed routes (/{lang}/{shortCode}, /embed/{lang}/{id}) are
     // gated by the trinketTypeEnabled pre-handler, which 404s when the lang's
@@ -159,41 +138,6 @@ describe('Trinket Creation', () => {
       expect(flow.wasOk).toBe(true);
       expect(flow.lastResponse.statusCode).toEqual(200);
       expect(flow.lastContentType).toContain('text/html');
-    });
-
-    it('should allow me to share the trinket with a token', async () => {
-      const secret = config.app.mail.secret + trinketShortCode;
-      const token  = jwt.sign({ shortCode: trinketShortCode }, secret);
-      await flow.emailTrinket(trinketId, {
-        email:   defaults.user.email,
-        name:    defaults.user.fullname,
-        replyTo: defaults.user.email,
-        token:   token,
-      });
-      expect(flow.wasOk).toBe(true);
-      expect(flow.lastResponse.statusCode).toEqual(200);
-      // Legacy assertion: mail.mailer.send.calledOnce — verified via vi.spyOn.
-      // mailer.isConfigured is mocked true so the handler reaches mailer.send().
-      expect(mailer.send).toHaveBeenCalledOnce();
-    });
-
-    // verifyEmailToken (lib/util/helpers.js) accepts a payload token OR, as a
-    // fallback, an 'emailToken:{shortCode}' value in the yar session — which
-    // createTrinket sets for the creator. So the creator's own session can email
-    // without re-supplying a token (covered by the "with a token" test above and
-    // implicitly by the session fallback). The contract this test asserts is the
-    // negative case: a fresh session that has neither a payload token nor the
-    // session fallback is rejected with 400. We switch to the anonymous cookie
-    // jar (no emailToken in its session) to get that fresh session; the email
-    // route is public (no auth: 'session'), so it reaches verifyEmailToken.
-    it('should not allow me to share the trinket without a token', async () => {
-      flow.switchUser('');  // fresh anonymous session: no emailToken in yar
-      await flow.emailTrinket(trinketId, {
-        email:   defaults.user.email,
-        name:    defaults.user.fullname,
-        replyTo: defaults.user.email,
-      });
-      expect(flow.lastResponse.statusCode).toEqual(400);
     });
 
     it('should allow me to run the trinket', async () => {

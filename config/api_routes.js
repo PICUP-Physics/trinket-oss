@@ -2,11 +2,6 @@ var Joi          = require('joi'),
     helpers      = require('../lib/util/helpers'),
     config       = require('config');
 
-// Make recaptcha optional when not configured
-var recaptchaValidation = (config.app.recaptcha && config.app.recaptcha.secretkey)
-  ? Joi.string().required()
-  : Joi.string().allow('').optional();
-
 module.exports = [
   // Firebase Auth session endpoint — exchanges an ID token for a server session
   {
@@ -890,24 +885,6 @@ module.exports = [
         'trinket(params.trinketId)',
         'canEdit(pre.trinket,user)'
       ]
-    }
-  },
-  {
-    route : 'POST /api/trinkets/{trinketId}/email trinket.email',
-    config : {
-      pre : ['trinket(params.trinketId)', helpers.verifyEmailToken],
-      validate : {
-        payload : {
-          email   : Joi.string().email().required(),
-          name    : Joi.string().required(),
-          replyTo : Joi.string().email().required(),
-          width   : Joi.number().integer().min(1).max(100).optional(),
-          height  : Joi.number().integer().min(1).optional(),
-          start   : Joi.string().optional(),
-          token   : Joi.string().allow('').optional(),
-          'g-recaptcha-response' : recaptchaValidation
-        }
-      }
     }
   },
   {
