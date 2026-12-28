@@ -2,7 +2,8 @@
 
 // ltiTarget.resolveTarget: a new link uses the named page or assignment as its
 // target only when the course contains it. When every lesson of the course was
-// read and none lists the material, the link is saved as a course link.
+// read and none lists the material, the launch opens the course page and nothing
+// is saved, so the next launch checks again.
 const Course          = require('../../lib/models/course');
 const Lesson          = require('../../lib/models/lesson');
 const Material        = require('../../lib/models/material');
@@ -49,18 +50,13 @@ describe('ltiTarget.resolveTarget: a new link and the course contents', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  async function expectCourseLink(t) {
+  async function expectCoursePageOnly(t) {
     expect(t.course).toBe(course);
     expect(t.targetType).toBe('course');
     expect(t.assignment).toBeFalsy();
     expect(t.page).toBeFalsy();
     expect(t.topic).toBeFalsy();
-    const rec = await savedRow();
-    expect(rec.targetType).toBe('course');
-    expect(rec.targetId).toBe(course.id);
-    expect(rec.agsLineItemUrl).toBeFalsy();
-    expect(rec.lessonSlug).toBeFalsy();
-    expect(rec.materialSlug).toBeFalsy();
+    expect(await savedRow()).toBeFalsy();
     expect(Material.findById).not.toHaveBeenCalled();
   }
 
@@ -77,28 +73,57 @@ describe('ltiTarget.resolveTarget: a new link and the course contents', () => {
     expect(rec.materialSlug).toBe('momentum-lab');
   });
 
-  it('an assignment that no lesson of the course lists is saved as a course link', async () => {
-    await expectCourseLink(await launch({ trinket_assignment: 'm-other' }));
+  it('an assignment that no lesson of the course lists opens the course page and saves nothing', async () => {
+    await expectCoursePageOnly(await launch({ trinket_assignment: 'm-other' }));
   });
 
-  it('a page that no lesson of the course lists is saved as a course link', async () => {
-    await expectCourseLink(await launch({ trinket_page: 'm-other' }));
+  it('a page that no lesson of the course lists opens the course page and saves nothing', async () => {
+    await expectCoursePageOnly(await launch({ trinket_page: 'm-other' }));
   });
 
   it('an assignment not in the course does not give way to the page or topic also named', async () => {
-    await expectCourseLink(await launch({ trinket_assignment: 'm-other', trinket_page: 'm7', trinket_topic: 'l1' }));
+    await expectCoursePageOnly(await launch({ trinket_assignment: 'm-other', trinket_page: 'm7', trinket_topic: 'l1' }));
   });
 
   it('a course with no lessons counts as not in the course', async () => {
     course.lessons = [];
 
-    await expectCourseLink(await launch({ trinket_assignment: 'm7' }));
+    await expectCoursePageOnly(await launch({ trinket_assignment: 'm7' }));
   });
 
   it('a lesson whose document is gone counts as read', async () => {
     course.lessons = ['l-gone', 'l1'];
 
-    await expectCourseLink(await launch({ trinket_assignment: 'm-other' }));
+    await expectCoursePageOnly(await launch({ trinket_assignment: 'm-other' }));
+  });
+
+  it('a material moved between lessons during the scan is found on the next launch', async () => {
+    course.lessons = ['lA', 'lB'];
+    // The material is moving from lesson B to lesson A: A is read before it
+    // arrives, B after it has left.
+    lessons.lA = { id: 'lA', slug: 'chapter-a', materials: [] };
+    lessons.lB = { id: 'lB', slug: 'chapter-b', materials: [] };
+
+    await expectCoursePageOnly(await launch({ trinket_assignment: 'm7' }));
+
+    lessons.lA = { id: 'lA', slug: 'chapter-a', materials: ['m7'] };
+    const t = await launch({ trinket_assignment: 'm7' });
+
+    expect(t.targetType).toBe('assignment');
+    const rec = await savedRow();
+    expect(rec.targetType).toBe('assignment');
+    expect(rec.targetId).toBe('m7');
+    expect(rec.lessonSlug).toBe('chapter-a');
+    expect(rec.materialSlug).toBe('momentum-lab');
+    expect(rec.agsLineItemUrl).toBe(lineitem);
+  });
+
+  it('a link whose material is not in the course is checked again on each launch', async () => {
+    await launch({ trinket_assignment: 'm-other' });
+    await launch({ trinket_assignment: 'm-other' });
+
+    expect(Lesson.findById).toHaveBeenCalledTimes(2);
+    expect(await savedRow()).toBeFalsy();
   });
 
   it('when a lesson read fails the link is saved as named', async () => {

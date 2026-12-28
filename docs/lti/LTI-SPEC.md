@@ -133,11 +133,11 @@ course match uses records already loaded, so neither adds a read.
 - **A page or assignment must belong to the course.** The picker returns one only when a lesson
   of the chosen course lists it; otherwise it says the selection is not valid and nothing is
   returned to the LMS. On the first launch of a new link, a page or assignment that no lesson of
-  the course lists is not used: the link opens the course page and is saved as a course link, so
-  to point it at a page or assignment, add it again with the picker. If a lesson could not be
-  read during that check, the link is saved as named and its address is looked up again on a
-  later launch. On LTI 1.1, a submission is reported late against a link only when it was made
-  in the link's own course.
+  the course lists is not used: the launch opens the course page and nothing is saved, so the
+  next launch checks again. Such a link does not connect the course to the LMS course. If a
+  lesson could not be read during that check, the link is saved as named and its address is
+  looked up again on a later launch. On LTI 1.1, a submission is reported late against a link
+  only when it was made in the link's own course.
 - **A copied LMS course is a new LMS course.** It has a new `context` id, and most LMSs give
   the copied links new ids too. Someone who manages the trinket course opens one trinket link in
   the copy (or adds one with the picker) before students do. After that, every link in that LMS
