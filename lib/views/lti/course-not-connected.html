@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{# Shown when a launch would start a new placement on a trinket course that is
+   not connected to this LMS course, and the launching user does not manage the
+   course. `teacher` follows the LMS role and only picks the wording. The course
+   is deliberately not named. #}
+{% block content %}
+<div class="row" style="padding:2.5rem 1rem; max-width:34rem; margin:0 auto; text-align:center;">
+  <h4 style="margin-bottom:0.75rem;">This link is not set up yet</h4>
+  {% if teacher %}
+  <p>
+    This trinket course is not connected to this LMS course. Ask the person who
+    owns the course on {{ siteName }} to open this link once from the LMS, or add
+    the link again with the trinket picker. After that it works for everyone in
+    this LMS course.
+  </p>
+  {% else %}
+  <p>
+    Your instructor needs to finish setting up this link. Let them know, then try
+    again later.
+  </p>
+  {% endif %}
+</div>
+{% endblock %}
