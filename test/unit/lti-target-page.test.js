@@ -180,6 +180,8 @@ describe('ltiTarget.resolveTarget: page links (#13)', () => {
   });
 
   it('falls back to the course when the page material cannot be found', async () => {
+    // A lesson of the course still lists the page, but its document is gone.
+    Lesson.findById.mockImplementation(() => Promise.resolve({ id: 'l1', slug: 'chapter-3', materials: ['m-gone'] }));
     vi.spyOn(LtiResourceLink, 'findByLink').mockImplementation(() => Promise.resolve(null));
 
     const t = await ltiTarget.resolveTarget(

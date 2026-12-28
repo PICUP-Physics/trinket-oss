@@ -21,6 +21,9 @@ const Trinket         = require('../../../lib/models/trinket');
 const User            = require('../../../lib/models/user');
 const lti11Outcomes   = require('../../../lib/util/lti11Outcomes');
 const v               = require('../../../lib/util/lti11Verify');
+const Course          = require('../../../lib/models/course');
+const Lesson          = require('../../../lib/models/lesson');
+const Material        = require('../../../lib/models/material');
 const publicHostname  = require('../../../lib/util/publicHostname');
 
 const AUTHORITY = 'localhost';
@@ -62,6 +65,19 @@ function signedLaunch(consumer, extra) {
 
 const hexId = () => Array.from({ length: 24 },
   () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+
+// Put a new material on a lesson of the course, and return its id.
+async function addMaterial(courseId) {
+  const owner = hexId();
+  const material = new Material({ name: 'First Launch Material', content: 'instructions', _owner: owner });
+  await material.save();
+  const lesson = new Lesson({ name: 'First Launch Lesson', _owner: owner, materials: [material.id] });
+  await lesson.save();
+  const doc = await Course.findById(courseId);
+  doc.lessons.push(lesson.id);
+  await doc.save();
+  return String(material.id);
+}
 
 async function waitForPost(posted, n) {
   for (let i = 0; i < 80; i++) {
@@ -106,7 +122,7 @@ describe('LTI 1.1: the first launch of a never-opened graded placement', () => {
 
     // They submit through trinket's own UI. No coordinates exist, so nothing
     // is reportable yet.
-    const materialId = hexId();
+    const materialId = await addMaterial(course.id);
     const submission = new Trinket({
       name: 'First Launch Submission', lang: 'python3',
       _creator: String(student.id), _owner: String(student.id),
