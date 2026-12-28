@@ -56,6 +56,15 @@ describe('ltiDeepLinkCtx', () => {
     expect(out.deploymentId).toBe('dep-1');
   });
 
+  it('ctx token round-trips contextId; a token without it yields contextId undefined', () => {
+    const withContext = ctx.verify(ctx.sign({ ...dl11, contextId: ' lms course 7 ' }, USER), USER);
+    expect(withContext.contextId).toBe(' lms course 7 ');
+
+    const without = ctx.verify(ctx.sign(dl11, USER), USER);
+    expect(without).toBeTruthy();
+    expect(without.contextId).toBeUndefined();
+  });
+
   // The security property. If this ever fails, a leaked picker URL — a referrer, a
   // screenshot in a support ticket, a proxy log — becomes a live session.
   it('carries NO user identity, not even the id it is bound to', () => {
@@ -70,7 +79,8 @@ describe('ltiDeepLinkCtx', () => {
   // Review finding 2 (b): the LMS's coordinates are not readable from the URL.
   it('does not expose the return URL, the LMS data or the platform in the payload', () => {
     const token = ctx.sign({
-      ...dl11, platformIss: 'https://lms.example.edu', platformCid: 'client-1', deploymentId: 'dep-1'
+      ...dl11, platformIss: 'https://lms.example.edu', platformCid: 'client-1', deploymentId: 'dep-1',
+      contextId: 'lms-context-9'
     }, USER);
     const json = JSON.stringify(decode(token));
     expect(json).not.toContain('lms.example.edu');
@@ -78,6 +88,7 @@ describe('ltiDeepLinkCtx', () => {
     expect(json).not.toContain('key-123');
     expect(json).not.toContain('client-1');
     expect(json).not.toContain('dep-1');
+    expect(json).not.toContain('lms-context-9');
     expect(json).toContain('lti-dl-ctx');
   });
 
