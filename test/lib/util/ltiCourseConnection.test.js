@@ -1,0 +1,156 @@
+'use strict';
+
+// Who may start a new LMS placement on a course: someone who manages the course,
+// or anyone once the course is connected to that LMS course on that platform.
+const connection          = require('../../../lib/util/ltiCourseConnection');
+const LtiCourseConnection = require('../../../lib/models/ltiCourseConnection');
+const LtiResourceLink     = require('../../../lib/models/ltiResourceLink');
+
+const PLATFORM = 'https://lms.example';
+const CONTEXT = 'context-1';
+const uniq = () => Math.random().toString(36).slice(2, 10);
+
+async function makeUser(name) {
+  const id = name + '-' + uniq();
+  const user = new User({ email: id + '@x.edu', username: id, fullname: name });
+  await user.save();
+  return user;
+}
+
+async function makeCourse(owner) {
+  const course = new Course({ name: 'connection course ' + uniq(), _owner: owner, ownerSlug: owner.username });
+  await course.save();
+  await course.addUser(owner, ['course-owner']);
+  return course;
+}
+
+function connectionCount() {
+  return LtiCourseConnection.model.countDocuments({});
+}
+
+function spyOnFinders() {
+  return [
+    vi.spyOn(LtiCourseConnection, 'findConnection'),
+    vi.spyOn(LtiResourceLink, 'findInContext')
+  ];
+}
+
+describe('ltiCourseConnection', () => {
+  let owner, other, course;
+
+  beforeEach(async () => {
+    owner = await makeUser('owner');
+    other = await makeUser('other');
+    course = await makeCourse(owner);
+  });
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('managesCourse: true for the owner by ownerSlug', async () => {
+    // no role on the user document: ownership alone decides
+    const bare = await makeUser('bare');
+    const owned = new Course({ name: 'bare course ' + uniq(), _owner: bare, ownerSlug: bare.username });
+    await owned.save();
+
+    expect(connection.managesCourse(bare, owned)).toBe(true);
+  });
+
+  it('managesCourse: true for a user with manage-course-access on that course', async () => {
+    await course.addUser(other, ['course-admin']);
+
+    expect(connection.managesCourse(other, course)).toBe(true);
+  });
+
+  it("managesCourse: false for a course-student, for another course's admin, for no user", async () => {
+    const student = await makeUser('student');
+    await course.addUser(student, ['course-student']);
+    const elsewhere = await makeCourse(await makeUser('elsewhere'));
+    await elsewhere.addUser(other, ['course-admin']);
+
+    expect(connection.managesCourse(student, course)).toBe(false);
+    expect(connection.managesCourse(other, course)).toBe(false);
+    expect(connection.managesCourse(null, course)).toBe(false);
+    expect(connection.managesCourse(owner, null)).toBe(false);
+  });
+
+  it('isConnected: true when a connection record matches all three fields', async () => {
+    await new LtiCourseConnection({ platformId: PLATFORM, contextId: CONTEXT, courseId: course.id }).save();
+
+    expect(await connection.isConnected(PLATFORM, CONTEXT, course.id)).toBe(true);
+  });
+
+  it('isConnected: true when a resource link row matches all three fields', async () => {
+    await new LtiResourceLink({
+      platformId: PLATFORM, resourceLinkId: 'rl-' + uniq(), contextId: CONTEXT, courseId: course.id
+    }).save();
+
+    expect(await connection.isConnected(PLATFORM, CONTEXT, course.id)).toBe(true);
+  });
+
+  it('isConnected: false when only platform and course match (different context)', async () => {
+    await new LtiCourseConnection({ platformId: PLATFORM, contextId: CONTEXT, courseId: course.id }).save();
+    await new LtiResourceLink({
+      platformId: PLATFORM, resourceLinkId: 'rl-' + uniq(), contextId: CONTEXT, courseId: course.id
+    }).save();
+
+    expect(await connection.isConnected(PLATFORM, 'context-2', course.id)).toBe(false);
+  });
+
+  it("isConnected: false and runs no query when the context id is undefined, null, '' or whitespace", async () => {
+    await new LtiResourceLink({ platformId: PLATFORM, resourceLinkId: 'rl-' + uniq(), courseId: course.id }).save();
+    const spies = spyOnFinders();
+
+    for (const contextId of [undefined, null, '', '   ']) {
+      expect(await connection.isConnected(PLATFORM, contextId, course.id)).toBe(false);
+    }
+    spies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+  });
+
+  it('mayStartPlacement: manager is allowed without any query', async () => {
+    const spies = spyOnFinders();
+
+    const result = await connection.mayStartPlacement({
+      user: owner, course: course, platformId: PLATFORM, contextId: CONTEXT
+    });
+
+    expect(result).toEqual({ allowed: true, by: 'manager' });
+    spies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+  });
+
+  it('mayStartPlacement: non-manager in a connected LMS course is allowed, by "connected"', async () => {
+    await connection.connect(PLATFORM, CONTEXT, course.id, owner.id);
+
+    const result = await connection.mayStartPlacement({
+      user: other, course: course, platformId: PLATFORM, contextId: CONTEXT
+    });
+
+    expect(result).toEqual({ allowed: true, by: 'connected' });
+  });
+
+  it('mayStartPlacement: non-manager in an unconnected LMS course is refused', async () => {
+    await connection.connect(PLATFORM, 'context-2', course.id, owner.id);
+
+    const result = await connection.mayStartPlacement({
+      user: other, course: course, platformId: PLATFORM, contextId: CONTEXT
+    });
+
+    expect(result).toEqual({ allowed: false, by: null });
+  });
+
+  it('connect: saves one record; a second call saves nothing', async () => {
+    expect(await connection.connect(PLATFORM, CONTEXT, course.id, owner.id)).toBe(true);
+    expect(await connection.connect(PLATFORM, CONTEXT, course.id, other.id)).toBe(false);
+
+    expect(await connectionCount()).toBe(1);
+    const saved = await LtiCourseConnection.findConnection(PLATFORM, CONTEXT, course.id);
+    expect(saved.userId).toBe(owner.id);
+  });
+
+  it('connect: does nothing without a context id', async () => {
+    for (const contextId of [undefined, null, '', '   ']) {
+      expect(await connection.connect(PLATFORM, contextId, course.id, owner.id)).toBe(false);
+    }
+
+    expect(await connectionCount()).toBe(0);
+  });
+});
