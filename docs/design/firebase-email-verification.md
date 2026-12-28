@@ -21,8 +21,8 @@ email/password provider (confirmed enabled on mandi + the trials).
 - **Local/mongoose auth** verifies the *password* (bcrypt) on every login — the
   password is the identity proof, so no email claim is trusted for linking.
 - **LTI** anchors identity on `(iss, sub)` from a *platform-signed* launch
-  (`ltiProvision.provisionUser`), and email-linking is an explicit per-platform
-  `trustEmail` flag. An attacker can't forge a launch, so nothing is
+  (`ltiProvision.provisionUser`), and email-linking is limited to the connection's
+  owner or a platform a site admin has enabled (`linkAccountsByEmail`). An attacker can't forge a launch, so nothing is
   self-asserted. Neither path needs this fix.
 
 ## Part A — The security gate (surgical)

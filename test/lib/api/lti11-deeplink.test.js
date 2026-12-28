@@ -8,6 +8,7 @@ const flow     = require('../../helpers/flow.cjs');
 const config   = require('config');
 const defaults = require('../../helpers/defaults');
 const LtiConsumer = require('../../../lib/models/ltiConsumer');
+const User     = require('../../../lib/models/user');
 const v        = require('../../../lib/util/lti11Verify');
 const publicHostname = require('../../../lib/util/publicHostname');
 
@@ -18,9 +19,10 @@ const serverUrl = () => v.launchUrlFromRequest(
   { headers: { host: AUTHORITY }, info: { hostname: AUTHORITY }, path: PATH },
   config.app.url, publicHostname.resolve);
 
-async function seedConsumer() {
+async function seedConsumer(ownerUserId) {
   const c = new LtiConsumer({ key: 'dl-' + Math.random().toString(36).slice(2, 10),
-                              secret: 'shhh-' + Math.random().toString(36).slice(2), name: 'deep link test' });
+                              secret: 'shhh-' + Math.random().toString(36).slice(2), name: 'deep link test',
+                              ownerUserId: ownerUserId });
   await c.save();
   return c;
 }
@@ -78,7 +80,8 @@ describe('LTI 1.1 deep linking', () => {
     const course = flow.lastResponse.body.course;
     flow.cookies = {};
 
-    const consumer = await seedConsumer();
+    const owner = await User.findByLogin(defaults.user.email);
+    const consumer = await seedConsumer(owner.id);
     await flow._inject('POST', 'http://' + AUTHORITY + PATH, contentItemLaunch(consumer));
     expect(flow.lastResponse.headers.location).toBe('/lti/deep-link');
 

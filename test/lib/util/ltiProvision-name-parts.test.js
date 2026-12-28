@@ -10,7 +10,7 @@
 const ltiProvision = require('../../../lib/util/ltiProvision');
 const User         = require('../../../lib/models/user');
 
-const platform = { issuer: 'https://lms.example', trustEmail: true };
+const platform = { issuer: 'https://lms.example', linkAccountsByEmail: true };
 const uniq = () => Math.random().toString(36).slice(2, 10);
 
 function claimsFor(extra) {

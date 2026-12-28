@@ -49,7 +49,7 @@ describe('LTI 1.3 review launch (SpeedGrader)', () => {
       issuer: ISS, clientId: CID,
       authLoginUrl: ISS + '/api/lti/authorize_redirect',
       jwksUrl: ISS + '/api/lti/security/jwks',
-      deploymentIds: [DEP], status: 'active', trustEmail: true,
+      deploymentIds: [DEP], status: 'active', linkAccountsByEmail: true,
       name: 'Test Canvas', productFamily: 'canvas'
     });
     await p.save();
