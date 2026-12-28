@@ -73,6 +73,21 @@ describe('ltiCourseConnection', () => {
     expect(connection.managesCourse(owner, null)).toBe(false);
   });
 
+  it('usableContextId: returns a padded id unchanged; null for a non-string', () => {
+    expect(connection.usableContextId(' ctx-1 ')).toBe(' ctx-1 ');
+    for (const value of [42, { id: 'ctx-1' }, ['ctx-1']]) {
+      expect(connection.usableContextId(value)).toBeNull();
+    }
+  });
+
+  it('isConnected: true when a resource link row stores a padded context id and the launch delivers the same padded id', async () => {
+    await new LtiResourceLink({
+      platformId: PLATFORM, resourceLinkId: 'rl-' + uniq(), contextId: ' ctx-1 ', courseId: course.id
+    }).save();
+
+    expect(await connection.isConnected(PLATFORM, ' ctx-1 ', course.id)).toBe(true);
+  });
+
   it('isConnected: true when a connection record matches all three fields', async () => {
     await new LtiCourseConnection({ platformId: PLATFORM, contextId: CONTEXT, courseId: course.id }).save();
 
@@ -143,7 +158,7 @@ describe('ltiCourseConnection', () => {
 
     expect(await connectionCount()).toBe(1);
     const saved = await LtiCourseConnection.findConnection(PLATFORM, CONTEXT, course.id);
-    expect(saved.userId).toBe(owner.id);
+    expect(saved.createdBy).toBe(owner.id);
   });
 
   it('connect: does nothing without a context id', async () => {
