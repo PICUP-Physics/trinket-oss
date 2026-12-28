@@ -178,3 +178,100 @@ describe('ltiTarget.resolveTarget: starting a placement', () => {
     expect(t).toEqual({ course: null });
   });
 });
+
+// Identifiers count only when they are non-empty strings, and a topic only when
+// it belongs to the course being attached to.
+describe('ltiTarget.resolveTarget: identifiers and topics', () => {
+  const Lesson = require('../../lib/models/lesson');
+
+  beforeEach(() => {
+    platform = { id: 'lti11:ids-' + uid() };
+    course   = { id: 'course-' + uid(), ownerSlug: 'teacher', slug: 'physics-1', lessons: ['lesson-mine'] };
+    rlId     = 'rl-' + uid();
+    vi.spyOn(Course, 'findById').mockImplementation((id) => Promise.resolve(id === course.id ? course : null));
+    vi.spyOn(Lesson, 'findById').mockImplementation((id) => Promise.resolve({ id, slug: 'slug-' + id, materials: [] }));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const rowsForPlatform = () => LtiResourceLink.model.countDocuments({ platformId: platform.id });
+
+  function claimsWithLinkId(linkId, custom) {
+    const c = claimsFor('lms-7', custom);
+    c[LTI + 'resource_link'] = { id: linkId };
+    return c;
+  }
+
+  it.each([
+    ['an object',   { $ne: null }],
+    ['an array',    ['rl-a']],
+    ['a number',    7],
+    ['empty',       ''],
+    ['missing',     undefined]
+  ])('resource link id that is %s: no existing placement is looked up and the rule decides', async (label, linkId) => {
+    await seedRow({ contextId: 'lms-other' });
+    const find = vi.spyOn(LtiResourceLink, 'findByLink');
+
+    const t = await ltiTarget.resolveTarget(claimsWithLinkId(linkId), platform, student);
+
+    expect(t).toEqual({ course: null, refused: 'not-connected' });
+    expect(find).not.toHaveBeenCalled();
+    expect(await rowsForPlatform()).toBe(1);
+  });
+
+  it('unusable resource link id, launcher owns the course: resolves without saving a row', async () => {
+    const find = vi.spyOn(LtiResourceLink, 'findByLink');
+
+    const t = await ltiTarget.resolveTarget(claimsWithLinkId({ $ne: null }), platform, owner);
+
+    expect(t.course).toBe(course);
+    expect(t.targetType).toBe('course');
+    expect(find).not.toHaveBeenCalled();
+    expect(await rowsForPlatform()).toBe(0);
+  });
+
+  it('trinket_course that is not a non-empty string: { course: null } without "refused"', async () => {
+    for (const value of [{ $ne: null }, ['c1'], 42, '']) {
+      const t = await ltiTarget.resolveTarget(claimsFor('lms-7', { trinket_course: value }), platform, owner);
+      expect(t).toEqual({ course: null });
+    }
+    expect(Course.findById).not.toHaveBeenCalled();
+  });
+
+  it('trinket_assignment, trinket_topic and trinket_page that are not strings are treated as absent', async () => {
+    const t = await ltiTarget.resolveTarget(claimsFor('lms-7', {
+      trinket_course: course.id,
+      trinket_assignment: { $ne: null }, trinket_topic: ['lesson-mine'], trinket_page: 9
+    }), platform, owner);
+
+    expect(t.targetType).toBe('course');
+    const rec = await savedRow();
+    expect(rec.targetType).toBe('course');
+    expect(rec.targetId).toBe(course.id);
+    expect(Lesson.findById).not.toHaveBeenCalled();
+  });
+
+  it('new placement with a topic that is not in the course: a plain course placement, topic not read', async () => {
+    const t = await ltiTarget.resolveTarget(
+      claimsFor('lms-7', { trinket_course: course.id, trinket_topic: 'lesson-elsewhere' }), platform, owner);
+
+    expect(t.course).toBe(course);
+    expect(t.targetType).toBe('course');
+    expect(t.topic).toBeUndefined();
+    const rec = await savedRow();
+    expect(rec.targetType).toBe('course');
+    expect(rec.targetId).toBe(course.id);
+    expect(rec.lessonSlug).toBeUndefined();
+    expect(Lesson.findById).not.toHaveBeenCalled();
+  });
+
+  it('new placement with a topic in the course: resolves and saves the topic', async () => {
+    const t = await ltiTarget.resolveTarget(
+      claimsFor('lms-7', { trinket_course: course.id, trinket_topic: 'lesson-mine' }), platform, owner);
+
+    expect(t.targetType).toBe('topic');
+    expect(t.topic).toEqual({ lessonSlug: 'slug-lesson-mine' });
+    const rec = await savedRow();
+    expect(rec.targetType).toBe('topic');
+    expect(rec.targetId).toBe('lesson-mine');
+  });
+});

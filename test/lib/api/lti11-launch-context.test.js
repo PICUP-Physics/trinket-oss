@@ -98,4 +98,34 @@ describe('LTI 1.1 launch context', () => {
     expect(row, 'the placement is saved').toBeTruthy();
     expect(row.contextId).toBe('lms-course-42');
   });
+
+  it('1.1: a resource_link_id that is not a single string reaches resolveTarget as an empty id', async () => {
+    const consumer = new LtiConsumer({ key: 'ctx-' + uid(), secret: 'shhh-' + uid(), name: 'context' });
+    await consumer.save();
+    const ltiTarget = require('../../../lib/util/ltiTarget');
+    const resolve = vi.spyOn(ltiTarget, 'resolveTarget')
+      .mockImplementation(() => Promise.resolve({ course: null }));
+
+    const body = {
+      lti_message_type: 'basic-lti-launch-request',
+      lti_version: 'LTI-1p0',
+      resource_link_id: ['rl-a', 'rl-b'],
+      user_id: 'student-' + uid(),
+      roles: 'Learner',
+      lis_person_contact_email_primary: 'ctx-' + uid() + '@example.com',
+      lis_person_name_full: 'Context Student',
+      oauth_consumer_key: consumer.key,
+      oauth_nonce: 'c-' + uid(),
+      oauth_timestamp: String(Math.floor(Date.now() / 1000)),
+      oauth_signature_method: 'HMAC-SHA1',
+      oauth_version: '1.0'
+    };
+    body.oauth_signature = v.sign('POST', serverUrl(), body, consumer.secret);
+
+    await flow._inject('POST', 'http://' + AUTHORITY + PATH, body);
+
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resolve.mock.calls[0][0]['https://purl.imsglobal.org/spec/lti/claim/resource_link'])
+      .toEqual({ id: '' });
+  });
 });

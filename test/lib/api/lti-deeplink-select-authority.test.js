@@ -12,6 +12,7 @@ const LtiPlatform         = require('../../../lib/models/ltiPlatform');
 const LtiCourseConnection = require('../../../lib/models/ltiCourseConnection');
 const LtiResourceLink     = require('../../../lib/models/ltiResourceLink');
 const User      = require('../../../lib/models/user');
+const Course    = require('../../../lib/models/course');
 const ltiState  = require('../../../lib/util/ltiState');
 const ltiVerify = require('../../../lib/util/ltiVerify');
 const v         = require('../../../lib/util/lti11Verify');
@@ -24,6 +25,8 @@ const ISS = 'https://select-authority.test';
 const DEP = 'deployment-1';
 const RETURN = ISS + '/courses/1/deep_linking_response';
 const REFUSAL = 'You can only add a course you own or manage.';
+const INVALID = 'That selection is not valid. Go back and choose again.';
+const NOT_SAVED = 'Could not save the connection to your LMS course. Please try again.';
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 let hadKey;
@@ -81,6 +84,21 @@ async function launch13(platform, claimsFor) {
   return flow.lastResponse;
 }
 
+// The signed response the picker returns to the LMS carries the content items.
+function contentItems(res) {
+  const token = /name="JWT" value="([^"]+)"/.exec(res.text)[1];
+  return JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString())[DL + 'content_items'];
+}
+
+async function addLesson(course) {
+  await flow.switchUser('user');
+  await flow._inject('POST', '/api/courses/' + course.id + '/lessons', { name: 'Topic ' + uid() });
+  const body = flow.lastResponse.body;
+  const lesson = body.data || body.lesson;
+  flow.cookies = {};
+  return String(lesson.id);
+}
+
 // The course owner opens the picker from the LMS course `contextId`. Leaves the
 // launch session in the cookie jar.
 async function openPicker13(platform, contextId) {
@@ -96,6 +114,7 @@ async function openPicker13(platform, contextId) {
     identity: { sub: 'picker-' + uid(), email: defaults.user.email, name: 'Test User' }, lti
   });
   expect(res.statusCode, String(res.text).slice(0, 300)).toBe(302);
+  return res;
 }
 
 async function select(payload) {
@@ -111,8 +130,8 @@ function expectContentItem(res) {
   expect(res.text).toContain('name="JWT"');
 }
 
-function expectRefusal(res) {
-  expect(res.text).toContain(REFUSAL);
+function expectRefusal(res, message) {
+  expect(res.text).toContain(message || REFUSAL);
   expect(res.text).not.toContain('name="JWT"');
   expect(res.text).not.toContain(RETURN);
 }
@@ -180,6 +199,102 @@ describe('the picker selection, LTI 1.3', () => {
     expect(await connectionsFor(course.id)).toBe(0);
   });
 
+  it('select: courseId that is not a string -> fail message, no content item, no connection', async () => {
+    const course = await ownedCourse();
+    const platform = await seedPlatform();
+    await openPicker13(platform, 'lms-pick-' + uid());
+    const find = vi.spyOn(Course, 'findById');
+
+    expectRefusal(await pick([course.id]));
+
+    expect(find).not.toHaveBeenCalled();
+    expect(await connectionsFor(course.id)).toBe(0);
+  });
+
+  it('select: the returned item names the checked course by its own id', async () => {
+    const course = await ownedCourse();
+    const platform = await seedPlatform();
+    await openPicker13(platform, 'lms-pick-' + uid());
+    // Whatever form the request used to find it, the item carries course.id.
+    const findById = Course.findById;
+    vi.spyOn(Course, 'findById').mockImplementation((id, cb) =>
+      findById.call(Course, id === 'alias' ? course.id : id, cb));
+
+    const res = await pick('alias');
+
+    expectContentItem(res);
+    expect(contentItems(res)[0].custom.trinket_course).toBe(String(course.id));
+  });
+
+  it.each(['topic', 'page', 'assignment'])('select: %s without a targetId -> fail message, nothing returned', async (targetType) => {
+    const course = await ownedCourse();
+    const platform = await seedPlatform();
+    await openPicker13(platform, 'lms-pick-' + uid());
+
+    expectRefusal(await select({ targetType, courseId: course.id, title: 'x' }), INVALID);
+    expectRefusal(await select({ targetType, courseId: course.id, targetId: ['a'], title: 'x' }), INVALID);
+    expect(await connectionsFor(course.id)).toBe(0);
+
+    // The request is still open.
+    expectContentItem(await pick(course.id));
+  });
+
+  it('select: a topic of the chosen course is returned', async () => {
+    const course = await ownedCourse();
+    const lessonId = await addLesson(course);
+    const platform = await seedPlatform();
+    await openPicker13(platform, 'lms-pick-' + uid());
+
+    const res = await select({ targetType: 'topic', courseId: course.id, targetId: lessonId, title: 'T' });
+
+    expectContentItem(res);
+    expect(contentItems(res)[0].custom.trinket_topic).toBe(lessonId);
+  });
+
+  it('select: a topic from another course -> fail message, nothing returned, no connection', async () => {
+    const course = await ownedCourse();
+    const elsewhere = await ownedCourse();
+    const lessonId = await addLesson(elsewhere);
+    const platform = await seedPlatform();
+    await openPicker13(platform, 'lms-pick-' + uid());
+
+    expectRefusal(await select({ targetType: 'topic', courseId: course.id, targetId: lessonId, title: 'T' }), INVALID);
+    expect(await connectionsFor(course.id)).toBe(0);
+  });
+
+  it.each([
+    ['the save',   () => vi.spyOn(LtiCourseConnection.model.prototype, 'save')],
+    ['the lookup', () => vi.spyOn(LtiCourseConnection, 'findConnection')]
+  ])('select: %s of the connection fails -> says so, nothing returned, and choosing again works', async (label, spy) => {
+    const course = await ownedCourse();
+    const platform = await seedPlatform();
+    await openPicker13(platform, 'lms-pick-' + uid());
+    const stub = spy().mockImplementation(() => Promise.reject(new Error('unavailable')));
+
+    expectRefusal(await pick(course.id), NOT_SAVED);
+    expect(await connectionsFor(course.id)).toBe(0);
+
+    stub.mockRestore();
+    expectContentItem(await pick(course.id));
+    expect(await connectionsFor(course.id)).toBe(1);
+  });
+
+  it('select: context carried only in the ctx token -> connection saved with its context id', async () => {
+    const course = await ownedCourse();
+    const platform = await seedPlatform();
+    const context = 'lms-ctx-' + uid();
+    const opened = await openPicker13(platform, context);
+    const ctx = decodeURIComponent(/[?&]ctx=([^&]+)/.exec(opened.headers.location)[1]);
+    // The instructor's own sign-in, which holds no copy of the launch context.
+    flow.cookies = {};
+    await flow.switchUser('user');
+
+    expectContentItem(await select({ ctx, targetType: 'course', courseId: course.id, title: 'C' }));
+
+    expect(await LtiCourseConnection.findConnection(platform.id, context, course.id)).toBeTruthy();
+    expect(await connectionsFor(course.id)).toBe(1);
+  });
+
   it('end to end 1.3: owner selects in the picker, then a student is the first to launch the new placement in that LMS course: lands on the course', async () => {
     const course = await ownedCourse();
     const platform = await seedPlatform();
@@ -206,29 +321,54 @@ describe('the picker selection, LTI 1.3', () => {
   });
 });
 
+// The course owner opens the 1.1 picker from the LMS course `context`.
+async function openPicker11(context) {
+  const owner = await User.findByLogin(defaults.user.email);
+  const consumer = new LtiConsumer({ key: 'sel-' + uid(), secret: 'shhh-' + uid(),
+                                     name: 'select authority', ownerUserId: owner.id });
+  await consumer.save();
+  const body = {
+    lti_message_type: 'ContentItemSelectionRequest', lti_version: 'LTI-1p0',
+    user_id: 'instructor-' + uid(), roles: 'Instructor', context_id: context,
+    lis_person_contact_email_primary: defaults.user.email, lis_person_name_full: 'Test User',
+    content_item_return_url: RETURN, accept_multiple: 'false',
+    oauth_consumer_key: consumer.key, oauth_nonce: 'n-' + uid(),
+    oauth_timestamp: String(Math.floor(Date.now() / 1000)),
+    oauth_signature_method: 'HMAC-SHA1', oauth_version: '1.0'
+  };
+  const url = v.launchUrlFromRequest(
+    { headers: { host: AUTHORITY }, info: { hostname: AUTHORITY }, path: '/lti11/launch' },
+    config.app.url, publicHostname.resolve);
+  body.oauth_signature = v.sign('POST', url, body, consumer.secret);
+  await flow._inject('POST', 'http://' + AUTHORITY + '/lti11/launch', body);
+  expect(flow.lastResponse.statusCode).toBe(302);
+  return consumer;
+}
+
 describe('the picker selection, LTI 1.1', () => {
+  it("1.1 select: connection that cannot be saved -> says so, no return form; choosing again works", async () => {
+    const course = await ownedCourse();
+    const context = 'lms-11-' + uid();
+    const consumer = await openPicker11(context);
+    const stub = vi.spyOn(LtiCourseConnection.model.prototype, 'save')
+      .mockImplementation(() => Promise.reject(new Error('unavailable')));
+
+    const failed = await pick(course.id);
+    expect(failed.text).toContain(NOT_SAVED);
+    expect(failed.text).not.toContain('content_items');
+    expect(failed.text).not.toContain(RETURN);
+
+    stub.mockRestore();
+    const res = await pick(course.id);
+    expect(res.text).toContain('content_items');
+    expect(await connectionsFor(course.id)).toBe(1);
+    expect(await LtiCourseConnection.findConnection('lti11:' + consumer.key, context, course.id)).toBeTruthy();
+  });
+
   it("1.1 select: connection saved under 'lti11:' + key", async () => {
     const course = await ownedCourse();
-    const owner = await User.findByLogin(defaults.user.email);
-    const consumer = new LtiConsumer({ key: 'sel-' + uid(), secret: 'shhh-' + uid(),
-                                       name: 'select authority', ownerUserId: owner.id });
-    await consumer.save();
     const context = 'lms-11-' + uid();
-    const body = {
-      lti_message_type: 'ContentItemSelectionRequest', lti_version: 'LTI-1p0',
-      user_id: 'instructor-' + uid(), roles: 'Instructor', context_id: context,
-      lis_person_contact_email_primary: defaults.user.email, lis_person_name_full: 'Test User',
-      content_item_return_url: RETURN, accept_multiple: 'false',
-      oauth_consumer_key: consumer.key, oauth_nonce: 'n-' + uid(),
-      oauth_timestamp: String(Math.floor(Date.now() / 1000)),
-      oauth_signature_method: 'HMAC-SHA1', oauth_version: '1.0'
-    };
-    const url = v.launchUrlFromRequest(
-      { headers: { host: AUTHORITY }, info: { hostname: AUTHORITY }, path: '/lti11/launch' },
-      config.app.url, publicHostname.resolve);
-    body.oauth_signature = v.sign('POST', url, body, consumer.secret);
-    await flow._inject('POST', 'http://' + AUTHORITY + '/lti11/launch', body);
-    expect(flow.lastResponse.statusCode).toBe(302);
+    const consumer = await openPicker11(context);
 
     const res = await pick(course.id);
 

@@ -111,6 +111,28 @@ describe('ltiCourseConnection', () => {
     expect(await connection.isConnected(PLATFORM, 'context-2', course.id)).toBe(false);
   });
 
+  it.each([
+    ['connection record', () => new LtiCourseConnection({ platformId: PLATFORM, contextId: CONTEXT, courseId: course.id })],
+    ['resource link row', () => new LtiResourceLink({
+      platformId: PLATFORM, resourceLinkId: 'rl-' + uniq(), contextId: CONTEXT, courseId: course.id })]
+  ])('isConnected: a %s does not count for another platform or another course', async (label, build) => {
+    await build().save();
+    const otherCourse = await makeCourse(other);
+
+    expect(await connection.isConnected(PLATFORM, CONTEXT, course.id)).toBe(true);
+    expect(await connection.isConnected('https://other-lms.example', CONTEXT, course.id)).toBe(false);
+    expect(await connection.isConnected(PLATFORM, CONTEXT, otherCourse.id)).toBe(false);
+  });
+
+  it('isConnected: a lookup that fails is logged and counts as not found', async () => {
+    vi.spyOn(LtiCourseConnection, 'findConnection').mockImplementation(() => Promise.reject(new Error('index missing')));
+    vi.spyOn(LtiResourceLink, 'findInContext').mockImplementation(() => Promise.resolve(null));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    expect(await connection.isConnected(PLATFORM, CONTEXT, course.id)).toBe(false);
+    expect(log).toHaveBeenCalledWith('lti: could not look up a course connection:', 'index missing');
+  });
+
   it("isConnected: false and runs no query when the context id is undefined, null, '' or whitespace", async () => {
     await new LtiResourceLink({ platformId: PLATFORM, resourceLinkId: 'rl-' + uniq(), courseId: course.id }).save();
     const spies = spyOnFinders();
@@ -152,9 +174,22 @@ describe('ltiCourseConnection', () => {
     expect(result).toEqual({ allowed: false, by: null });
   });
 
+  it('mayStartPlacement: no user is refused even in a connected LMS course', async () => {
+    await connection.connect(PLATFORM, CONTEXT, course.id, owner.id);
+    const spies = spyOnFinders();
+
+    for (const user of [undefined, null]) {
+      const result = await connection.mayStartPlacement({
+        user: user, course: course, platformId: PLATFORM, contextId: CONTEXT
+      });
+      expect(result).toEqual({ allowed: false, by: null });
+    }
+    spies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+  });
+
   it('connect: saves one record; a second call saves nothing', async () => {
-    expect(await connection.connect(PLATFORM, CONTEXT, course.id, owner.id)).toBe(true);
-    expect(await connection.connect(PLATFORM, CONTEXT, course.id, other.id)).toBe(false);
+    expect(await connection.connect(PLATFORM, CONTEXT, course.id, owner.id)).toBe('saved');
+    expect(await connection.connect(PLATFORM, CONTEXT, course.id, other.id)).toBe('exists');
 
     expect(await connectionCount()).toBe(1);
     const saved = await LtiCourseConnection.findConnection(PLATFORM, CONTEXT, course.id);
@@ -163,9 +198,25 @@ describe('ltiCourseConnection', () => {
 
   it('connect: does nothing without a context id', async () => {
     for (const contextId of [undefined, null, '', '   ']) {
-      expect(await connection.connect(PLATFORM, contextId, course.id, owner.id)).toBe(false);
+      expect(await connection.connect(PLATFORM, contextId, course.id, owner.id)).toBe('no-context');
     }
 
+    expect(await connectionCount()).toBe(0);
+  });
+
+  it("connect: a lookup that fails resolves 'failed'", async () => {
+    vi.spyOn(LtiCourseConnection, 'findConnection').mockImplementation(() => Promise.reject(new Error('read failed')));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    expect(await connection.connect(PLATFORM, CONTEXT, course.id, owner.id)).toBe('failed');
+    expect(await connectionCount()).toBe(0);
+  });
+
+  it("connect: a save that fails resolves 'failed'", async () => {
+    vi.spyOn(LtiCourseConnection.model.prototype, 'save').mockImplementation(() => Promise.reject(new Error('write failed')));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    expect(await connection.connect(PLATFORM, CONTEXT, course.id, owner.id)).toBe('failed');
     expect(await connectionCount()).toBe(0);
   });
 });
