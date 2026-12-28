@@ -27,6 +27,9 @@ const v11         = require('../../../lib/util/lti11Verify');
 const lti11DeepLinking = require('../../../lib/util/lti11DeepLinking');
 const publicHostname = require('../../../lib/util/publicHostname');
 const crypto      = require('crypto');
+const Course      = require('../../../lib/models/course');
+const Lesson      = require('../../../lib/models/lesson');
+const Material    = require('../../../lib/models/material');
 
 let hadKey;
 beforeAll(() => {
@@ -73,6 +76,19 @@ function decodeJwtPayload(token) {
 function ctxFromLocation(location) {
   const m = /[?&]ctx=([^&]+)/.exec(location || '');
   return m ? decodeURIComponent(m[1]) : null;
+}
+
+// Put a new assignment on a new lesson of the course, so the picker can return it.
+async function addAssignment(courseId) {
+  const owner = crypto.randomBytes(12).toString('hex');
+  const material = new Material({ name: 'HW 1', content: 'instructions', type: 'assignment', _owner: owner });
+  await material.save();
+  const lesson = new Lesson({ name: 'HW Lesson', _owner: owner, materials: [material.id] });
+  await lesson.save();
+  const doc = await Course.findById(courseId);
+  doc.lessons.push(lesson.id);
+  await doc.save();
+  return { lessonId: String(lesson.id), targetId: String(material.id) };
 }
 
 async function seedPlatform() {
@@ -335,6 +351,7 @@ describe('deep-link context survives a refused launch cookie (LTI 1.1)', () => {
 
   it('a 1.1 content-item launch carries the ctx and the select step completes on the instructor\'s own session', async () => {
     const owner = await ownerSession();
+    const held = await addAssignment(owner.course.id);
     const consumer = await seedConsumer();
     flow.cookies = {};
     await flow._inject('POST', 'http://' + AUTHORITY + PATH, contentItemLaunch(consumer));
@@ -348,7 +365,7 @@ describe('deep-link context survives a refused launch cookie (LTI 1.1)', () => {
     const res = await s.inject({
       method: 'POST', url: 'http://' + AUTHORITY + '/lti/deep-link/select',
       headers: { cookie: owner.cookie },
-      payload: { ctx, targetType: 'assignment', courseId: owner.course.id, targetId: 'material-1', title: 'HW 1' }
+      payload: { ctx, targetType: 'assignment', courseId: owner.course.id, lessonId: held.lessonId, targetId: held.targetId, title: 'HW 1' }
     });
     expect(res.statusCode, String(res.payload).slice(0, 300)).toBe(200);
     expect(res.payload).toContain(RETURN11);
@@ -639,6 +656,7 @@ describe('relaying the LMS return into the frame', () => {
       { headers: { host: AUTHORITY }, info: { hostname: AUTHORITY }, path: PATH },
       config.app.url, publicHostname.resolve);
     const owner = await ownerSession();
+    const held = await addAssignment(owner.course.id);
     const consumer = new LtiConsumer({ key: 'dlrelay-' + Math.random().toString(36).slice(2, 10),
                                        secret: 'shhh-' + Math.random().toString(36).slice(2), name: 'relay test',
                                        ownerUserId: (await User.findByLogin(defaults.user.email)).id });
@@ -663,7 +681,7 @@ describe('relaying the LMS return into the frame', () => {
     const res = await s.inject({
       method: 'POST', url: 'http://' + AUTHORITY + '/lti/deep-link/select',
       headers: { 'sec-fetch-dest': 'document', cookie: owner.cookie },
-      payload: { ctx, relay, targetType: 'assignment', courseId: owner.course.id, targetId: 'material-1', title: 'HW 1' }
+      payload: { ctx, relay, targetType: 'assignment', courseId: owner.course.id, lessonId: held.lessonId, targetId: held.targetId, title: 'HW 1' }
     });
     expect(res.statusCode, String(res.payload).slice(0, 300)).toBe(200);
     expect(res.payload).not.toContain('id="dl"');
@@ -675,7 +693,7 @@ describe('relaying the LMS return into the frame', () => {
     // OAuth signature over exactly these, so none may be missing or renamed.
     const reference = lti11DeepLinking.buildReturnForm({
       returnUrl: RETURN11, consumerKey: consumer.key, secret: consumer.secret,
-      contentItems: [lti11DeepLinking.assignmentContentItem({ courseId: owner.course.id, materialId: 'material-1', title: 'HW 1', scoreMaximum: 100 })],
+      contentItems: [lti11DeepLinking.assignmentContentItem({ courseId: owner.course.id, materialId: held.targetId, title: 'HW 1', scoreMaximum: 100 })],
       data: 'lms-opaque-11'
     });
     expect(Object.keys(msg.fields).sort()).toEqual(Object.keys(reference).sort());

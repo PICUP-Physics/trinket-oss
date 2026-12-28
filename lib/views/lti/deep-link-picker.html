@@ -69,6 +69,7 @@
               <input type="hidden" name="targetType" value="page">
               <input type="hidden" name="courseId" value="{{ course.id }}">
               <input type="hidden" name="titlePrefix" value="{{ course.name }} — {{ topic.title }}">
+              <input type="hidden" name="lessonId" value="{{ topic.lessonId }}">
               <select name="targetId" aria-label="Page in {{ topic.title }}"
                       style="font-size:0.85rem; padding:0.25rem; max-width:18rem;">
                 {% for page in topic.pages %}
@@ -101,6 +102,7 @@
                 {% if relay %}<input type="hidden" name="relay" value="{{ relay }}">{% endif %}
                 <input type="hidden" name="targetType" value="assignment">
                 <input type="hidden" name="targetId" value="{{ assignment.materialId }}">
+                <input type="hidden" name="lessonId" value="{{ assignment.lessonId }}">
                 <input type="hidden" name="courseId" value="{{ course.id }}"/>
                 <input type="hidden" name="title" value="{{ assignment.title }}">
                 <button type="submit" class="button small">{{ assignment.title }}</button>
@@ -178,6 +180,7 @@
               <input type="hidden" name="targetType" value="page">
               <input type="hidden" name="courseId" value="{{ course.id }}">
               <input type="hidden" name="titlePrefix" value="{{ course.name }} — {{ topic.title }}">
+              <input type="hidden" name="lessonId" value="{{ topic.lessonId }}">
               <select name="targetId" aria-label="Page in {{ topic.title }}"
                       style="font-size:0.85rem; padding:0.25rem; max-width:18rem;">
                 {% for page in topic.pages %}
@@ -207,6 +210,7 @@
                 {% if relay %}<input type="hidden" name="relay" value="{{ relay }}">{% endif %}
                 <input type="hidden" name="targetType" value="assignment">
                 <input type="hidden" name="targetId" value="{{ assignment.materialId }}">
+                <input type="hidden" name="lessonId" value="{{ assignment.lessonId }}">
                 <input type="hidden" name="courseId" value="{{ course.id }}"/>
                 <input type="hidden" name="title" value="{{ assignment.title }}">
                 <button type="submit" class="button small">{{ assignment.title }}</button>
