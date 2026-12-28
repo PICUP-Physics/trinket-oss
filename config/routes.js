@@ -506,6 +506,25 @@ routes = [
       auth : false
     }
   },
+  // A first launch that would create an account asks first: connect one, or continue.
+  // See util/ltiConnect.
+  {
+    route : 'POST /lti/account/start lti.accountStart',
+    config : { auth : false }
+  },
+  {
+    // 'try': a signed-out visitor is sent to sign in and back.
+    route : 'GET /lti/account/connect lti.accountConnectPage',
+    config : { auth : { strategy : 'session', mode : 'try' } }
+  },
+  {
+    route : 'POST /lti/account/connect lti.accountConnect',
+    config : { auth : 'session' }
+  },
+  {
+    route : 'POST /lti/account/continue lti.accountContinue',
+    config : { auth : false }
+  },
   {
     route : 'GET /lti/deep-link lti.deepLinkPicker',
     html  : 'lti/deep-link-picker.html',

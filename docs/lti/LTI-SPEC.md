@@ -147,13 +147,29 @@ match is used to link only in the cases below. Order:
      `course-student`. A launch recognized as an instructor's (`ltiInstructorAuthority`) is not
      linked either. Whoever holds a key's secret can sign a launch with any email, so a key never
      reaches an instructor's or admin's account unless they own the key.
-3. **Else** → create a new `User` (username uniquified; name from the launch) + the
+3. **Else, the launch carries an email** → **ask first**, before any account exists: sign in once
+   to connect an account the person already has, or continue without connecting (step 4). See
+   "Connecting an account" below.
+4. **Else, or when the person chose to continue** → create a new `User` (username uniquified; name from the launch) + the
    `LtiUserIdentity` link. When the launch email already belongs to an account that was not
    linked in step 2, the new user gets the per-identity placeholder email
    (`lti-<hash>@lti.local`), because `User.email` is unique. The same placeholder is used when
    the launch carries no email.
 
 This **bypasses** the `auth.js` roster-email gate — LTI is its own provisioning path.
+
+**Connecting an account** (`lib/util/ltiConnect.js`): the choice page is shown on every first
+launch that would create an account, and reads the same whether or not its email matches one.
+Signing in proves the account is theirs, so this needs no admin setting and also covers
+instructors who launch through someone else's LTI 1.1 key.
+- Only an account whose email is the launch email can be connected, and never a site admin's.
+- A confirmation page names the LMS connection, the LMS person and the trinket account.
+- The verified launch is held encrypted in the choice page's forms, never in a URL, for up to 30
+  minutes and one use. The person being connected is held in an encrypted, `SameSite=Lax` cookie
+  that only that page can set, so a copied address or another site cannot complete it.
+- Sign-in opens in a new tab, because it cannot work in an LMS frame that blocks third-party
+  cookies. When it is done, the launch page continues by itself.
+- Without a Tool keypair nothing can be sealed, and launches go straight to step 4.
 
 **Per-platform setting:** `LtiPlatform.linkAccountsByEmail` (default **off**) is set by a site
 admin on `/admin/lti-registrations`, either when approving a pending platform or later from the
@@ -171,8 +187,8 @@ sign-up keep the `isInstructor` value they had.
 - Linking starts **off** for every platform and every LTI 1.1 key, including those that existed
   before the setting did. Decide for each one before people launch for the first time.
 - The decision is made once per identity, on its first launch. A person who first launches while
-  linking does not apply, and whose email already belongs to an account, gets a separate account
-  with a placeholder email. Turning linking on later does not join the two (step 1 keeps
+  linking does not apply, and whose email already belongs to an account, is asked to connect it.
+  If they continue without connecting, they get a separate account with a placeholder email. Turning linking on later does not join the two (step 1 keeps
   returning the separate account), and there is no merge.
 - **Moving a course from an LTI 1.1 key to an LTI 1.3 platform:** the issuer changes, so everyone
   is a new identity on their first launch through the platform, whatever they did through the
