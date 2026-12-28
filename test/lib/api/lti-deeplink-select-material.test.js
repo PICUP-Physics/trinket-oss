@@ -71,7 +71,7 @@ async function addMaterial(courseId, type) {
 const connectionsFor = (courseId) => LtiCourseConnection.model.countDocuments({ courseId: String(courseId) });
 
 // The course owner opens the 1.3 picker. Leaves the launch session in the jar.
-async function openPicker13(productFamily) {
+async function openPicker13(productFamily, acceptMultiple) {
   const platform = new LtiPlatform({
     issuer: ISS, clientId: 'client-' + uid(),
     authLoginUrl: ISS + '/api/lti/authorize_redirect',
@@ -93,7 +93,7 @@ async function openPicker13(productFamily) {
   claims[LTI + 'tool_platform'] = { product_family_code: productFamily || 'canvas' };
   claims[LTI + 'context']       = { id: 'lms-' + uid() };
   claims[DL + 'deep_linking_settings'] = {
-    deep_link_return_url: RETURN, accept_types: ['ltiResourceLink'], accept_multiple: true
+    deep_link_return_url: RETURN, accept_types: ['ltiResourceLink'], accept_multiple: acceptMultiple !== false
   };
   vi.spyOn(ltiVerify, 'verifyLaunchToken').mockImplementation(() => Promise.resolve(claims));
   await flow._inject('POST', 'http://localhost/lti/launch', { state, id_token: 'stub.jwt.token' });
@@ -242,11 +242,12 @@ describe('the picker selection of a page or assignment', () => {
   it.each([
     ['page', 'canvas'],          // content mode
     ['page', 'moodle'],          // tabs for both
-    ['assignment', 'moodle']
-  ])("the picker page's forms carry the lesson id (%s, %s)", async (type, productFamily) => {
+    ['assignment', 'moodle'],
+    ['assignment', 'canvas', false] // assignments only
+  ])("the picker page's forms carry the lesson id (%s, %s)", async (type, productFamily, acceptMultiple) => {
     const course = await ownedCourse();
     const held = await addMaterial(course.id, type);
-    await openPicker13(productFamily);
+    await openPicker13(productFamily, acceptMultiple);
 
     await flow._inject('GET', 'http://localhost/lti/deep-link');
 
