@@ -36,13 +36,13 @@ async function fixtureUser(name) {
 }
 
 // Launches with the given email and returns the account the LMS identity is linked to.
-async function launchedUser(ownerUserId, email) {
-  const consumer = new LtiConsumer({
+async function launchedUser(ownerUserId, email, keyFields) {
+  const consumer = new LtiConsumer(Object.assign({
     key: 'ln-' + Math.random().toString(36).slice(2, 10),
     secret: 'shhh-' + Math.random().toString(36).slice(2),
     name: 'linking test',
     ownerUserId: ownerUserId
-  });
+  }, keyFields));
   await consumer.save();
 
   const userId = 'u-' + Math.random().toString(36).slice(2, 8);
@@ -73,5 +73,20 @@ describe('LTI 1.1 launch → linking by email', () => {
     const owner = await fixtureUser('user');
     const user = await launchedUser(owner.id, defaults.user.email);
     expect(String(user.id)).toBe(String(owner.id));
+  });
+
+  it('links a student account through someone else\'s key only while linking is on', async () => {
+    const student = await fixtureUser('user');
+    const separate = await launchedUser(undefined, defaults.user.email);
+    expect(String(separate.id)).not.toBe(String(student.id));
+    const linked = await launchedUser(undefined, defaults.user.email, { linkAccountsByEmail: true });
+    expect(String(linked.id)).toBe(String(student.id));
+  });
+
+  it('never links a site admin through someone else\'s key', async () => {
+    const admin = await fixtureUser('admin');
+    const user = await launchedUser(undefined, defaults.admin.email, { linkAccountsByEmail: true });
+    expect(String(user.id)).not.toBe(String(admin.id));
+    expect(user.hasRole('admin')).toBe(false);
   });
 });
