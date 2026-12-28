@@ -866,7 +866,10 @@ function ensurePyodide() {
     return Promise.reject(new Error('Pyodide failed to load from the CDN.'));
   }
 
-  pyodideLoading = loadPyodide({ indexURL: PYODIDE_INDEX_URL }).then(function(py) {
+  // Safari 27.2 needs a corrected copy of Pyodide in place first (pyodide-numbers.js).
+  pyodideLoading = window.TrinketPyodideNumbers.preloadCorrectedPyodide(PYODIDE_INDEX_URL).then(function() {
+    return loadPyodide({ indexURL: PYODIDE_INDEX_URL });
+  }).then(function(py) {
     pyodide = py;
     // pyodideReady is set at the END of this chain, not here. It gates Clear
     // memory (clearMainThreadMemory) and the Variables helpers, all of which
@@ -3758,6 +3761,7 @@ function ensureWorkerClient() {
     workerUrl  : assetUrl('/js/embed/pyodide-worker.js'),
     pyodideUrl : PYODIDE_INDEX_URL + 'pyodide.mjs',   // module build (#215)
     indexURL   : PYODIDE_INDEX_URL,
+    numbersUrl : assetUrl('/js/embed/pyodide-numbers.js'),
     transformUrl : ASYNC_TRANSFORM_URL,
     varsHelper   : VARS_HELPER,
     // features.mathOutput: empty when the flag is off, and the worker then

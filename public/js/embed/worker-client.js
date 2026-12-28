@@ -169,6 +169,8 @@
         v: PROTOCOL_VERSION,
         pyodideUrl: opts.pyodideUrl,
         indexURL: opts.indexURL,
+        // Corrects numbers in Safari 27.2 before Pyodide loads (pyodide-numbers.js).
+        numbersUrl: opts.numbersUrl || '',
         // The page owns the variable-explorer helper source; the worker runs it
         // verbatim so the two runtimes cannot show different variables.
         varsHelper: opts.varsHelper || '',
