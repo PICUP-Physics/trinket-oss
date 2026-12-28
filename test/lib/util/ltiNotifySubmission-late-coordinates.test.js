@@ -127,6 +127,53 @@ describe('ltiNotifySubmission.notifyOnCoordinates', () => {
       'the exact placement was known — no re-lookup').not.toHaveBeenCalled();
   });
 
+  it('does not report a submission that belongs to another course', async () => {
+    stubLinkByLink(assignmentLink);
+    stubSubmissions([Object.assign({}, submitted, { courseId: 'course-2' })]);
+
+    await expect(notify.notifyOnCoordinates(PLATFORM, RL, USER)).resolves.toBeNull();
+    expect(posted11.length).toBe(0);
+  });
+
+  it('does not report a submission that records no course', async () => {
+    const noCourse = Object.assign({}, submitted);
+    delete noCourse.courseId;
+    stubLinkByLink(assignmentLink);
+    stubSubmissions([noCourse]);
+
+    await notify.notifyOnCoordinates(PLATFORM, RL, USER);
+    expect(posted11.length).toBe(0);
+  });
+
+  it('does not report when the link records no course', async () => {
+    const noCourse = Object.assign({}, assignmentLink);
+    delete noCourse.courseId;
+    stubLinkByLink(noCourse);
+    stubSubmissions([submitted]);
+
+    await notify.notifyOnCoordinates(PLATFORM, RL, USER);
+    expect(posted11.length).toBe(0);
+  });
+
+  it('treats an ObjectId and a string of the same course as the same course', async () => {
+    const id = '64b000000000000000000001';
+    stubLinkByLink(Object.assign({}, assignmentLink, { courseId: id }));
+    stubSubmissions([Object.assign({}, submitted, { courseId: { toString: () => id } })]);
+
+    await notify.notifyOnCoordinates(PLATFORM, RL, USER);
+    expect(posted11.length).toBe(1);
+  });
+
+  it('the course check adds no lookups', async () => {
+    stubLinkByLink(assignmentLink);
+    stubSubmissions([Object.assign({}, submitted, { courseId: 'course-2' })]);
+
+    await notify.notifyOnCoordinates(PLATFORM, RL, USER);
+    expect(LtiResourceLink.findByLink).toHaveBeenCalledTimes(1);
+    expect(Trinket.findNewestSubmission).toHaveBeenCalledTimes(1);
+    expect(LtiOutcome.findForPlacement).not.toHaveBeenCalled();
+  });
+
   it('never throws — a launch must not fail because gradebook bookkeeping did', async () => {
     vi.spyOn(LtiResourceLink, 'findByLink').mockImplementation(() => { throw new Error('firestore down'); });
     stubSubmissions([submitted]);

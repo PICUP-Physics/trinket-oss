@@ -7,6 +7,10 @@
 const flow     = require('../../helpers/flow.cjs');
 const config   = require('config');
 const defaults = require('../../helpers/defaults');
+const crypto   = require('crypto');
+const Course   = require('../../../lib/models/course');
+const Lesson   = require('../../../lib/models/lesson');
+const Material = require('../../../lib/models/material');
 const LtiConsumer = require('../../../lib/models/ltiConsumer');
 const User     = require('../../../lib/models/user');
 const v        = require('../../../lib/util/lti11Verify');
@@ -47,6 +51,19 @@ function contentItemLaunch(consumer, extra) {
   return p;
 }
 
+// Put a new assignment on a new lesson of the course, so the picker can return it.
+async function addAssignment(courseId) {
+  const owner = crypto.randomBytes(12).toString('hex');
+  const material = new Material({ name: 'HW 1', content: 'instructions', type: 'assignment', _owner: owner });
+  await material.save();
+  const lesson = new Lesson({ name: 'HW Lesson', _owner: owner, materials: [material.id] });
+  await lesson.save();
+  const doc = await Course.findById(courseId);
+  doc.lessons.push(lesson.id);
+  await doc.save();
+  return { lessonId: String(lesson.id), targetId: String(material.id) };
+}
+
 describe('LTI 1.1 deep linking', () => {
   beforeEach(() => { flow.cookies = {}; });
 
@@ -79,6 +96,7 @@ describe('LTI 1.1 deep linking', () => {
     await flow.createCourse({ name: 'DL Course ' + Math.random().toString(36).slice(2, 6) });
     const course = flow.lastResponse.body.course;
     flow.cookies = {};
+    const held = await addAssignment(course.id);
 
     const owner = await User.findByLogin(defaults.user.email);
     const consumer = await seedConsumer(owner.id);
@@ -87,7 +105,7 @@ describe('LTI 1.1 deep linking', () => {
 
     // The session established by the launch carries the deep-link context.
     await flow._inject('POST', 'http://' + AUTHORITY + '/lti/deep-link/select', {
-      targetType: 'assignment', courseId: course.id, targetId: 'material-1', title: 'HW 1'
+      targetType: 'assignment', courseId: course.id, lessonId: held.lessonId, targetId: held.targetId, title: 'HW 1'
     });
 
     const html = String(flow.lastResponse.body || flow.lastResponse.payload || '');
