@@ -67,6 +67,8 @@ function expectSetupPage() {
     ', session cookie: ' + !!flow.lastResponse.headers['set-cookie']).toBe(403);
   expect(flow.lastResponse.headers.location).toBeUndefined();
   expect(flow.lastResponse.text).toContain(HEADING);
+  // It is the page's only heading.
+  expect(flow.lastResponse.text).toMatch(new RegExp('<h1[^>]*>' + HEADING + '</h1>'));
 }
 
 async function expectRefused(platformId, resourceLinkId, email, course) {
@@ -239,6 +241,19 @@ describe('LTI 1.3 launch of an unconnected placement', () => {
     expect(flow.lastResponse.text).toContain(OTHER_TEXT);
   });
 
+  it('1.3: teacher role sees the teacher wording', async () => {
+    const course = await ownedCourse();
+    const platform = await seedPlatform();
+    const email = 'nc13-t-' + uid() + '@example.com';
+    const resourceLinkId = 'rl-13-t-' + uid();
+
+    await launch13(platform, { email, role: 'Instructor', courseId: course.id, resourceLinkId });
+
+    expectSetupPage();
+    expect(flow.lastResponse.text).toContain(TEACHER_TEXT);
+    expect(flow.lastResponse.text).not.toContain(OTHER_TEXT);
+  });
+
   it('1.3: course owner starts a new placement and lands on the course', async () => {
     const course = await ownedCourse();
     const platform = await seedPlatform();
@@ -287,5 +302,25 @@ describe('LTI 1.3 launch of an unconnected placement', () => {
       String(flow.lastResponse.text).slice(0, 300)).toBe(302);
     expect(flow.lastResponse.headers.location).toBe('/lti/review-panel/sub-nc');
     expect(await LtiResourceLink.findByLink(platform.id, resourceLinkId)).toBeFalsy();
+  });
+
+  it('1.3: a refused review launch by someone who may not review gets 403, no session, no enrolment', async () => {
+    const reviewed = await ownedCourse('user');
+    const other = await ownedCourse('user2');
+    const platform = await seedPlatform();
+    vi.spyOn(Trinket, 'findById').mockImplementation(() => Promise.resolve(
+      { id: 'sub-nc2', lang: 'python3', courseId: reviewed.id }));
+    const email = 'nc13-r-' + uid() + '@example.com';
+    const resourceLinkId = 'rl-13-norev-' + uid();
+
+    await launch13(platform, { email, courseId: other.id, resourceLinkId, path: '/lti/review/sub-nc2' });
+
+    expect(flow.lastResponse.statusCode,
+      String(flow.lastResponse.text).slice(0, 300)).toBe(403);
+    expect(flow.lastResponse.headers.location).toBeUndefined();
+    expect(flow.lastResponse.headers['set-cookie'], 'no session cookie').toBeUndefined();
+    expect(await LtiResourceLink.findByLink(platform.id, resourceLinkId)).toBeFalsy();
+    expect(await enrolledRole(email, reviewed)).toBeFalsy();
+    expect(await enrolledRole(email, other)).toBeFalsy();
   });
 });

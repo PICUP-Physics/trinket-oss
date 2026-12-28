@@ -102,19 +102,22 @@ trinket course when either of these is true:
   (`LtiResourceLink`) onto the same trinket course.
 
 Otherwise the launch shows a page headed "This link is not set up yet" (HTTP 403). No mapping is
-saved, nobody is enrolled and no session starts. A person with an LMS teacher role is told to ask
-the course's owner to open the link once, or to add it again with the picker; anyone else is told
-their instructor needs to finish setting it up. The page does not name the course.
+saved, nobody is enrolled and no session starts. The person's LTI account is still created, as on
+any launch, because the rule is decided for a trinket account. A person with an LMS teacher role is
+told to ask the course's owner to open the link once, or to add it again with the picker; anyone
+else is told their instructor needs to finish setting it up. The page does not name the course.
 
 A placement that already has a mapping (step 1) is not checked again: it keeps resolving for
 everyone, as before.
 
 The picker follows the same rule. A selection is returned to the LMS only for a course the
 signed-in user manages, and it records the connection for the LMS course the picker was opened
-from, so the links just added work for everyone there, whoever opens them first.
+from, so the links just added work for everyone there, whoever opens them first. If the connection
+cannot be saved, the picker says so and nothing is returned to the LMS; choosing again retries it.
 
 The `context` id is compared exactly as the LMS sends it. A launch without one can only be
-matched by a manager.
+matched by a manager. A resource link id or a `trinket_*` value that is not a non-empty string is
+treated as absent.
 
 **Cost (Firestore):** a launch of an existing placement makes no extra reads. The first launch
 of a new placement makes none for a manager and two for anyone else. A picker selection makes
@@ -122,6 +125,8 @@ two reads and at most one write. Teaching an older placement its `context` id is
 per placement (the Firestore backend also reads the row back).
 
 **Operator notes:**
+- **A topic must belong to the course.** A link that names a topic from another course opens the
+  course page.
 - **A copied LMS course is a new LMS course.** It has a new `context` id, and most LMSs give
   the copied links new ids too. Someone who manages the trinket course opens one trinket link in
   the copy (or adds one with the picker) before students do. After that, every link in that LMS
