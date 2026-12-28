@@ -21,6 +21,8 @@ const ltiTarget       = require('../../lib/util/ltiTarget');
 
 const LTI = 'https://purl.imsglobal.org/spec/lti/claim/';
 const platform = { id: 'lti11:page-key' };
+// The course owner, so a placement with no saved row may start.
+const teacher  = { username: 'teacher', hasPermission: () => false };
 
 // A course whose single lesson holds two materials; m7 is the page we link.
 const course    = { id: 'c1', ownerSlug: 'teacher', slug: 'physics-1', lessons: ['l1'] };
@@ -49,7 +51,7 @@ describe('ltiTarget.resolveTarget: page links (#13)', () => {
     const rlId = 'rl-page-boot-' + Math.random().toString(36).slice(2);
     vi.spyOn(LtiResourceLink, 'findByLink').mockImplementation(() => Promise.resolve(null));
 
-    const t = await ltiTarget.resolveTarget(claimsFor({ trinket_course: 'c1', trinket_page: 'm7' }, rlId), platform);
+    const t = await ltiTarget.resolveTarget(claimsFor({ trinket_course: 'c1', trinket_page: 'm7' }, rlId), platform, teacher);
 
     expect(t.course).toBe(course);
     expect(t.targetType).toBe('page');
@@ -123,7 +125,8 @@ describe('ltiTarget.resolveTarget: page links (#13)', () => {
     });
 
     function staleRecord(saveImpl) {
-      return { courseId: 'c1', targetType: targetType, targetId: 'm7',
+      // contextId already recorded, so the only write under test is the slug backfill.
+      return { courseId: 'c1', contextId: 'ctx-1', targetType: targetType, targetId: 'm7',
                save: vi.fn(saveImpl || (() => Promise.resolve())) };
     }
 
@@ -181,7 +184,7 @@ describe('ltiTarget.resolveTarget: page links (#13)', () => {
 
     const t = await ltiTarget.resolveTarget(
       claimsFor({ trinket_course: 'c1', trinket_page: 'm-gone' }, 'rl-page-missing-' + Math.random().toString(36).slice(2)),
-      platform);
+      platform, teacher);
 
     expect(t.course).toBe(course);
     expect(t.targetType).toBe('page');
