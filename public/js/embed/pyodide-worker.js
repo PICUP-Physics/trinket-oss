@@ -103,7 +103,14 @@
     var boot = function(msg) {
       // Dynamic import of pyodide.mjs, the module build. importScripts is a
       // classic-worker API and 314.x refuses to load that way at all (#215).
-      return import(msg.pyodideUrl).then(function(mod) {
+      // First, Safari 27.2's number correction. Python starts without it if the
+      // helper is missing, as it is for a page from before this was added.
+      var corrected = !msg.numbersUrl ? Promise.resolve() : import(msg.numbersUrl).then(function() {
+        return self.TrinketPyodideNumbers.preloadCorrectedPyodide(msg.indexURL);
+      }).catch(function(err) {
+        console.warn('Safari number correction not loaded: ' + (err && err.message || err));
+      });
+      return corrected.then(function() { return import(msg.pyodideUrl); }).then(function(mod) {
         var load = (mod && mod.loadPyodide) || self.loadPyodide;
         return load({ indexURL: msg.indexURL });
       }).then(function(py) {
