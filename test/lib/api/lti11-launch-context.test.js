@@ -19,6 +19,46 @@ describe('LTI 1.1 launch context', () => {
   beforeEach(() => { flow.cookies = {}; });
   afterEach(() => vi.restoreAllMocks());
 
+  it('1.1: an existing placement learns its context id and keeps its lastUpdated', async () => {
+    const consumer = new LtiConsumer({ key: 'ctx-' + uid(), secret: 'shhh-' + uid(), name: 'context' });
+    await consumer.save();
+    const course = { id: 'course-' + uid(), ownerSlug: 'someone', slug: 'physics-1', lessons: [],
+                     addUser: () => Promise.resolve({}) };
+    vi.spyOn(Course, 'findById').mockImplementation(() => Promise.resolve(course));
+    const platformId = 'lti11:' + consumer.key;
+    const resourceLinkId = 'rl-ctx-' + uid();
+    await new LtiResourceLink({ platformId: platformId, resourceLinkId: resourceLinkId,
+      courseId: course.id, targetType: 'course', targetId: course.id }).save();
+    const before = await LtiResourceLink.findByLink(platformId, resourceLinkId);
+    expect(before.contextId).toBeFalsy();
+    // So that a fresh stamp could not equal the old one.
+    await new Promise((r) => setTimeout(r, 20));
+
+    const body = {
+      lti_message_type: 'basic-lti-launch-request',
+      lti_version: 'LTI-1p0',
+      resource_link_id: resourceLinkId,
+      context_id: 'lms-course-43',
+      user_id: 'student-' + uid(),
+      roles: 'Learner',
+      lis_person_contact_email_primary: 'ctx-' + uid() + '@example.com',
+      lis_person_name_full: 'Context Student',
+      oauth_consumer_key: consumer.key,
+      oauth_nonce: 'c-' + uid(),
+      oauth_timestamp: String(Math.floor(Date.now() / 1000)),
+      oauth_signature_method: 'HMAC-SHA1',
+      oauth_version: '1.0'
+    };
+    body.oauth_signature = v.sign('POST', serverUrl(), body, consumer.secret);
+
+    await flow._inject('POST', 'http://' + AUTHORITY + PATH, body);
+
+    expect(flow.lastResponse.statusCode).toBe(302);
+    const after = await LtiResourceLink.findByLink(platformId, resourceLinkId);
+    expect(after.contextId).toBe('lms-course-43');
+    expect(after.lastUpdated.getTime()).toBe(before.lastUpdated.getTime());
+  });
+
   it('1.1: context_id reaches resolveTarget as the context claim', async () => {
     const consumer = new LtiConsumer({ key: 'ctx-' + uid(), secret: 'shhh-' + uid(), name: 'context' });
     await consumer.save();

@@ -119,8 +119,10 @@ describe('ltiTarget.resolveTarget: starting a placement', () => {
     expect((await savedRow()).contextId).toBeUndefined();
   });
 
+  let update;
   function stubExisting(fields) {
-    const existing = Object.assign({ courseId: course.id, targetType: 'course' }, fields,
+    update = vi.spyOn(LtiResourceLink, 'findByIdAndUpdate').mockImplementation(() => Promise.resolve({}));
+    const existing = Object.assign({ id: 'row-' + uid(), courseId: course.id, targetType: 'course' }, fields,
                                    { save: vi.fn(() => Promise.resolve()) });
     vi.spyOn(LtiResourceLink, 'findByLink').mockImplementation(() => Promise.resolve(existing));
     return existing;
@@ -143,28 +145,32 @@ describe('ltiTarget.resolveTarget: starting a placement', () => {
   it('existing placement without contextId learns it from the launch; with one already, no save', async () => {
     const old = stubExisting({});
     await ltiTarget.resolveTarget(claimsFor('lms-7'), platform, student);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(old.id, { $set: { contextId: 'lms-7' } });
     expect(old.contextId).toBe('lms-7');
-    expect(old.save).toHaveBeenCalledTimes(1);
 
     await ltiTarget.resolveTarget(claimsFor('lms-8'), platform, student);
     expect(old.contextId).toBe('lms-7');
-    expect(old.save).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(old.save, 'a save would move lastUpdated').not.toHaveBeenCalled();
   });
 
   it('existing placement, launch without a usable context id: no save', async () => {
     const old = stubExisting({});
     await ltiTarget.resolveTarget(claimsFor(''), platform, student);
+    expect(update).not.toHaveBeenCalled();
     expect(old.save).not.toHaveBeenCalled();
     expect(old.contextId).toBeUndefined();
   });
 
   it('existing placement still resolves when saving the context id fails', async () => {
-    const old = stubExisting({});
-    old.save.mockImplementation(() => Promise.reject(new Error('write failed')));
+    stubExisting({});
+    update.mockImplementation(() => Promise.reject(new Error('write failed')));
 
     const t = await ltiTarget.resolveTarget(claimsFor('lms-7'), platform, student);
 
     expect(t.course).toBe(course);
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it('no trinket_course at all: { course: null } without "refused"', async () => {
