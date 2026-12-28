@@ -145,6 +145,16 @@ describe('ltiNotifySubmission.notifyOnCoordinates', () => {
     expect(posted11.length).toBe(0);
   });
 
+  it('does not report when the link records no course', async () => {
+    const noCourse = Object.assign({}, assignmentLink);
+    delete noCourse.courseId;
+    stubLinkByLink(noCourse);
+    stubSubmissions([submitted]);
+
+    await notify.notifyOnCoordinates(PLATFORM, RL, USER);
+    expect(posted11.length).toBe(0);
+  });
+
   it('treats an ObjectId and a string of the same course as the same course', async () => {
     const id = '64b000000000000000000001';
     stubLinkByLink(Object.assign({}, assignmentLink, { courseId: id }));

@@ -227,6 +227,18 @@ describe('the picker selection of a page or assignment', () => {
     expect(returned(await select(selection('page', course.id, held)))).toContain(held.materialId);
   });
 
+  it('a listed lesson whose document is gone is refused', async () => {
+    const course = await ownedCourse();
+    const held = await addMaterial(course.id);
+    await openPicker13();
+    const stub = vi.spyOn(Lesson, 'findById').mockImplementation(() => Promise.resolve(null));
+
+    expectInvalid(await select(selection('page', course.id, held)));
+
+    expect(stub.mock.calls.map((c) => String(c[0]))).toContain(held.lessonId);
+    expect(await connectionsFor(course.id)).toBe(0);
+  });
+
   it('a refused selection can be corrected', async () => {
     const course = await ownedCourse();
     const held = await addMaterial(course.id, 'assignment');
