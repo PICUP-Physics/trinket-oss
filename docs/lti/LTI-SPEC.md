@@ -141,10 +141,16 @@ match is used to link only in the cases below. Order:
    Linking is allowed (`lib/util/ltiEmailLink.js`) when either
    - the account set up the connection: for LTI 1.1 the key's `ownerUserId`; for LTI 1.3 the
      platform's `initiatedByEmail` equals the account's email (case-insensitive); or
-   - the LTI 1.3 platform has **`linkAccountsByEmail: true`** and the account is not a site admin.
-
-   LTI 1.1 keys have no such setting, so only the key's owner is linked.
-3. **Else** → create a new `User` (username uniquified; name from the launch) + the
+   - the LTI 1.3 platform has **`linkAccountsByEmail: true`** and the account is not a site admin; or
+   - the LTI 1.1 key has **`linkAccountsByEmail: true`** and the account is a **student account**:
+     not a site admin, not marked as an instructor, and with no course role other than
+     `course-student`. A launch recognized as an instructor's (`ltiInstructorAuthority`) is not
+     linked either. Whoever holds a key's secret can sign a launch with any email, so a key never
+     reaches an instructor's or admin's account unless they own the key.
+3. **Else, the launch carries an email** → **ask first**, before any account exists: sign in once
+   to connect an account the person already has, or continue without connecting (step 4). See
+   "Connecting an account" below.
+4. **Else, or when the person chose to continue** → create a new `User` (username uniquified; name from the launch) + the
    `LtiUserIdentity` link. When the launch email already belongs to an account that was not
    linked in step 2, the new user gets the per-identity placeholder email
    (`lti-<hash>@lti.local`), because `User.email` is unique. The same placeholder is used when
@@ -152,21 +158,37 @@ match is used to link only in the cases below. Order:
 
 This **bypasses** the `auth.js` roster-email gate — LTI is its own provisioning path.
 
+**Connecting an account** (`lib/util/ltiConnect.js`): the choice page is shown on every first
+launch that would create an account, and reads the same whether or not its email matches one.
+Signing in proves the account is theirs, so this needs no admin setting and also covers
+instructors who launch through someone else's LTI 1.1 key.
+- Only an account whose email is the launch email can be connected, and never a site admin's.
+- A confirmation page names the LMS connection, the LMS person and the trinket account.
+- The verified launch is held encrypted in the choice page's forms, never in a URL, for up to 30
+  minutes and one use. The person being connected is held in an encrypted, `SameSite=Lax` cookie
+  that only that page can set, so a copied address or another site cannot complete it.
+- Sign-in opens in a new tab, because it cannot work in an LMS frame that blocks third-party
+  cookies. When it is done, the launch page continues by itself.
+- Without a Tool keypair nothing can be sealed, and launches go straight to step 4.
+
 **Per-platform setting:** `LtiPlatform.linkAccountsByEmail` (default **off**) is set by a site
 admin on `/admin/lti-registrations`, either when approving a pending platform or later from the
 list of active connections. Turn it on only for an LMS run by an institution that verifies its
 users' email addresses (LTI has no standard `email_verified` claim).
+
+**Per-key setting:** `LtiConsumer.linkAccountsByEmail` (default **off**) is the same switch for an
+LTI 1.1 key, set by a site admin on the same page. A key's owner cannot change it.
 
 **Flags on an existing account:** a launch raises `approved` to true if it is not already, and
 changes `isInstructor` only on accounts LTI created (`source: 'lti'`). Accounts created by
 sign-up keep the `isInstructor` value they had.
 
 **Operator notes:**
-- Linking starts **off** for every platform, including those registered before this setting
-  existed. Decide per platform before people launch for the first time.
+- Linking starts **off** for every platform and every LTI 1.1 key, including those that existed
+  before the setting did. Decide for each one before people launch for the first time.
 - The decision is made once per identity, on its first launch. A person who first launches while
-  linking does not apply, and whose email already belongs to an account, gets a separate account
-  with a placeholder email. Turning linking on later does not join the two (step 1 keeps
+  linking does not apply, and whose email already belongs to an account, is asked to connect it.
+  If they continue without connecting, they get a separate account with a placeholder email. Turning linking on later does not join the two (step 1 keeps
   returning the separate account), and there is no merge.
 - **Moving a course from an LTI 1.1 key to an LTI 1.3 platform:** the issuer changes, so everyone
   is a new identity on their first launch through the platform, whatever they did through the
@@ -324,7 +346,7 @@ controller, validation, provisioning, and models stay backend-neutral.
   records long-term — an admin UI?
 - ~~Username/email collisions when provisioning~~ **Decided:** key on `(iss, sub)`, link to an
   existing account when the launch email matches (email is `unique`) and linking is allowed
-  for that connection (`LtiPlatform.linkAccountsByEmail` or the connection's owner, §8.2).
+  for that connection (its `linkAccountsByEmail` setting or its owner, §8.2).
 - Whether the assignment placement should pre-create an AGS line item now (even unused) to
   ease the later AGS phase.
 - Upstream: the facade seam (§10.1) makes this portable to trinket-oss — the only remaining

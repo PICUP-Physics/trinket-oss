@@ -121,6 +121,8 @@ async function deepLinkLaunch13(opts) {
     accept_types: ['ltiResourceLink'],
     accept_multiple: (opts.acceptMultiple === undefined) ? true : opts.acceptMultiple
   };
+  // The instructor already has an account here; the launch links to it.
+  await flow.switchUser('user');
   vi.spyOn(ltiVerify, 'verifyLaunchToken').mockImplementation(() => Promise.resolve(claims));
   flow.cookies = {};
   await flow._inject('POST', 'http://localhost/lti/launch', { state, id_token: 'stub.jwt.token' });

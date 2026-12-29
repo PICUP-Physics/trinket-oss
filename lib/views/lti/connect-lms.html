@@ -18,12 +18,14 @@
 
   <hr>
 
-  <h4>Legacy LMS or WileyPLUS course (LTI 1.1) — no admin needed</h4>
+  <h4>Legacy LMS or WileyPLUS course (LTI 1.1) — no LMS admin needed</h4>
   <p>Some platforms only let <em>you</em> (the course admin) install tools with a key and secret —
      WileyPLUS-hosted Canvas courses work this way. Generate a key pair, then in your course:
      <strong>Settings &rarr; Apps &rarr; View App Configurations &rarr; + App</strong>, Configuration
      Type <strong>By URL</strong>, and paste the three values below. The config URL pre-fills the
      launch address, the privacy level, and which Trinket course your students land in.</p>
+  <p>If any of your students already have trinket accounts, ask a site admin to turn on email linking
+     for this key before they first launch. Otherwise they'll get a second account.</p>
   <form id="gen11-form">
     <label>Label (optional) <input type="text" name="label" placeholder="e.g. PHYS-230 WileyPLUS"></label>
     <label>Trinket course your students should land in

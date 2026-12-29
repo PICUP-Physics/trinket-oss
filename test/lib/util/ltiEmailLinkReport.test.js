@@ -119,11 +119,27 @@ describe('ltiEmailLinkReport', () => {
 
     const ownedRows = await rowsFor('lti11:' + owned.key);
     expect(ownedRows.length).toBe(1);
-    expect(ownedRows[0]).toMatchObject({ userId: String(other.id), reason: 'key belongs to another account' });
+    expect(ownedRows[0]).toMatchObject({ userId: String(other.id), reason: 'linking is off for this key' });
 
     const unownedRows = await rowsFor('lti11:' + unowned.key);
     expect(unownedRows.length).toBe(1);
-    expect(unownedRows[0].reason).toBe('key has no owner');
+    expect(unownedRows[0].reason).toBe('linking is off for this key');
+  });
+
+  it('follows the linking setting of an LTI 1.1 key, for student accounts only', async () => {
+    const on = await key({ linkAccountsByEmail: true });
+    const student = await account();
+    const teacher = await account();
+    await teacher.grant('course-owner', 'course', { id: uniq() });
+    const admin = await account({ admin: true });
+    for (const user of [student, teacher, admin]) await linked('lti11:' + on.key, user);
+
+    const reasons = {};
+    (await rowsFor('lti11:' + on.key)).forEach((r) => { reasons[r.userId] = r.reason; });
+    expect(reasons).toEqual({
+      [String(teacher.id)]: 'not a student account',
+      [String(admin.id)]: 'site admin account'
+    });
   });
 
   it('lists a link whose connection record is gone', async () => {

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{# Shown on a first LTI launch, before an account is created. It must read the same
+   whether or not an account with this email exists.
+
+   Signing in opens in a new tab because it cannot work inside an LMS frame when the
+   browser blocks third-party cookies. This page keeps the launch: when the tab reports
+   that the account is connected, it resumes the launch from here. The named target
+   (not _blank) keeps window.opener for the tab. #}
+{% block content %}
+<div class="row" style="padding:2.5rem 1rem; max-width:34rem; margin:0 auto; text-align:center;">
+  <h1 style="font-size:1.4375rem; margin-bottom:0.75rem;">Already use {{ siteName }}?</h1>
+  <p>
+    You came here from <strong>{{ connection }}</strong>. If you already have a
+    {{ siteName }} account for <strong>{{ email }}</strong>, sign in once to connect it.
+    Your courses and trinkets stay together, and you won't be asked again.
+  </p>
+  <form method="POST" action="/lti/account/start" target="trinket-connect-{{ relayId }}">
+    <input type="hidden" name="launch" value="{{ launch }}">
+    <button type="submit" class="button">Sign in to connect my account</button>
+  </form>
+  <p>If you are new to {{ siteName }}, or want to keep this separate, continue without connecting.
+     Two accounts can't be combined later.</p>
+  <form method="POST" action="/lti/account/continue" id="lti-continue">
+    <input type="hidden" name="launch" value="{{ launch }}">
+    <button type="submit" class="button">Continue without connecting</button>
+  </form>
+  <p id="lti-connect-status" role="status"></p>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var form = document.getElementById('lti-continue');
+  var done = false;
+  window.addEventListener('message', function (event) {
+    if (done || event.origin !== location.origin) return;
+    if (!event.data || event.data.type !== 'lti-account-connected') return;
+    done = true;
+    document.getElementById('lti-connect-status').textContent = 'Your account is connected. Opening your course…';
+    if (event.source) event.source.postMessage({ type: 'lti-account-connected-ack' }, location.origin);
+    form.submit();
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{# The tab opened from lti/connect-choice.html. `state`: confirm, connected, or why not. #}
+{% block content %}
+<div class="row" style="padding:2.5rem 1rem; max-width:34rem; margin:0 auto; text-align:center;">
+{% if state == 'confirm' %}
+  <h1 style="font-size:1.4375rem; margin-bottom:0.75rem;">Connect your account?</h1>
+  <p>
+    LMS: <strong>{{ connection }}</strong><br>
+    Person in the LMS: <strong>{{ name }}</strong> ({{ email }})<br>
+    {{ siteName }} account: <strong>{{ username }}</strong>
+  </p>
+  <p>
+    After this, opening {{ siteName }} from that LMS as this person signs in to this
+    account. Connect it only if you just opened {{ siteName }} from your LMS yourself.
+  </p>
+  <form method="POST" action="/lti/account/connect">
+    <input type="hidden" name="check" value="{{ check }}">
+    <button type="submit" class="button">Connect my account</button>
+  </form>
+  <p>To leave things as they are, close this tab.</p>
+{% elif state == 'connected' %}
+  <h1 style="font-size:1.4375rem; margin-bottom:0.75rem;">Your account is connected</h1>
+  <p id="lti-connected" role="status">
+    Go back to the window you came from. If it hasn't moved on, open the link again from your LMS.
+  </p>
+{% elif state == 'other-email' %}
+  <h1 style="font-size:1.4375rem; margin-bottom:0.75rem;">This account has a different email</h1>
+  <p>
+    You are signed in to {{ siteName }} as <strong>{{ username }}</strong>, but your LMS sent
+    <strong>{{ email }}</strong>. Only an account with that email can be connected.
+    To use a different account, sign out, then open the link again from your LMS.
+  </p>
+{% elif state == 'site-admin' %}
+  <h1 style="font-size:1.4375rem; margin-bottom:0.75rem;">Site administrator accounts can't be connected here</h1>
+  <p>Close this tab and continue without connecting.</p>
+{% elif state == 'taken' %}
+  <h1 style="font-size:1.4375rem; margin-bottom:0.75rem;">Your LMS already uses another account</h1>
+  <p>This person in the LMS already has a separate {{ siteName }} account, so nothing was changed.</p>
+{% else %}
+  <h1 style="font-size:1.4375rem; margin-bottom:0.75rem;">Open the link again from your LMS</h1>
+  <p>This page has expired, was already used, or was opened in a different browser.</p>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if state == 'connected' %}
+<script>
+(function () {
+  window.addEventListener('message', function (event) {
+    if (event.origin !== location.origin) return;
+    if (event.data && event.data.type === 'lti-account-connected-ack') window.close();
+  });
+  try {
+    if (window.opener) window.opener.postMessage({ type: 'lti-account-connected' }, location.origin);
+  } catch (e) {}
+})();
+</script>
+{% endif %}
+{% endblock %}

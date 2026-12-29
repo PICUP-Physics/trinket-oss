@@ -71,15 +71,48 @@
     </tbody>
   </table>
   {% endif %}
+
+  <h5>LTI 1.1 keys</h5>
+  {% if not data.lti11Keys or data.lti11Keys.length == 0 %}
+    <p>No LTI 1.1 keys.</p>
+  {% else %}
+  <p>With email linking on, a key links launches to existing student accounts only, never to an instructor or admin. An instructor who already has an account should launch with their own key, or they'll get a second account.</p>
+  <table class="full-width">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Key</th>
+        <th>Owner</th>
+        <th>Email linking</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for k in data.lti11Keys %}
+      <tr data-key="{{ k.key }}" data-linking="{% if k.linkAccountsByEmail %}on{% else %}off{% endif %}">
+        <td>{{ k.name or '—' }}</td>
+        <td><code>{{ k.key }}</code></td>
+        <td>{{ k.ownerEmail or '—' }}</td>
+        <td>
+          <span class="lti-linking-state" aria-live="polite">{% if k.linkAccountsByEmail %}On{% else %}Off{% endif %}</span>
+          <button type="button" class="button tiny lti-linking-toggle" autocomplete="off">{% if k.linkAccountsByEmail %}Turn off{% else %}Turn on{% endif %}</button>
+          <div class="lti-error" role="alert"></div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
 </div>
 <script>
 (function(){
   var SAVE_FAILED = 'Could not save. Try again.';
   var CONFIRM_ON = "Turn this on only for an LMS run by an institution that verifies its users' email addresses. People launching from this LMS will be signed in to the existing trinket account with the same email.";
+  var CONFIRM_KEY_ON = "Turn this on only for a key used by an institution's LMS that verifies its users' email addresses. Students launching with this key will be signed in to the existing trinket account with the same email. Instructor and admin accounts are not linked.";
 
   // Resolves only for a response body with ok: true.
   function post(url, row, extra) {
-    var body = { issuer: row.dataset.issuer, clientId: row.dataset.clientId };
+    var body = row.dataset.key ? { key: row.dataset.key }
+                               : { issuer: row.dataset.issuer, clientId: row.dataset.clientId };
     for (var key in extra) body[key] = extra[key];
     return fetch(url, {
       method: 'POST',
@@ -127,9 +160,10 @@
   function toggleLinking(button) {
     var row = button.closest('tr');
     var on = row.dataset.linking !== 'on';
-    if (on && !confirm(CONFIRM_ON)) return;
+    var isKey = !!row.dataset.key;
+    if (on && !confirm(isKey ? CONFIRM_KEY_ON : CONFIRM_ON)) return;
     var restore = saving(row, button);
-    post('/admin/lti-registrations/email-linking', row, { on: on })
+    post('/admin/lti-registrations/' + (isKey ? 'lti11-email-linking' : 'email-linking'), row, { on: on })
       .then(function(res){
         var now = res.linkAccountsByEmail === true;
         restore();
