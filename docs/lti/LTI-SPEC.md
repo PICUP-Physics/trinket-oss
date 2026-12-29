@@ -89,6 +89,59 @@ target via, in priority order:
 `context` maps to a trinket course via `LtiResourceLink.courseId` (and is the enrollment
 target in §8). This generalizes the existing `course.externalLink {source, sourceId}` idea.
 
+### 6.1 Starting a new placement
+
+Step 2 runs only for a placement with no saved mapping. It attaches the placement to the named
+trinket course when either of these is true:
+
+- **The launching user manages the course**: they own it, or hold the course-admin role on it,
+  by trinket's own records. The role the LMS sends plays no part.
+- **The course is already connected to this LMS course**: on the same platform (or LTI 1.1 key)
+  and with the same `context` id, there is a connection record (`LtiCourseConnection`, written
+  when someone who manages the course picks it in the trinket picker) or an earlier placement
+  (`LtiResourceLink`) onto the same trinket course.
+
+Otherwise the launch shows a page headed "This link is not set up yet" (HTTP 403). No mapping is
+saved, nobody is enrolled and no session starts. The person's LTI account is still created, as on
+any launch, because the rule is decided for a trinket account. A person with an LMS teacher role is
+told to ask the course's owner to open the link once, or to add it again with the picker; anyone
+else is told their instructor needs to finish setting it up. The page does not name the course.
+
+A placement that already has a mapping (step 1) is not checked again: it keeps resolving for
+everyone, as before.
+
+The picker follows the same rule. A selection is returned to the LMS only for a course the
+signed-in user manages, and it records the connection for the LMS course the picker was opened
+from, so the links just added work for everyone there, whoever opens them first. If the connection
+cannot be saved, the picker says so and nothing is returned to the LMS; choosing again retries it.
+
+The `context` id is compared exactly as the LMS sends it. A launch without one can only be
+matched by a manager. A resource link id or a `trinket_*` value that is not a non-empty string is
+treated as absent.
+
+**Cost (Firestore):** a launch of an existing placement makes no extra reads. The first launch
+of a new placement makes none for a manager and two for anyone else. A picker selection makes
+two reads and at most one write. Teaching an older placement its `context` id is one write, once
+per placement (the Firestore backend also reads the row back).
+
+**Operator notes:**
+- **A topic must belong to the course.** A link that names a topic from another course opens the
+  course page.
+- **A copied LMS course is a new LMS course.** It has a new `context` id, and most LMSs give
+  the copied links new ids too. Someone who manages the trinket course opens one trinket link in
+  the copy (or adds one with the picker) before students do. After that, every link in that LMS
+  course works for everyone.
+- **That first launch must arrive as the manager's own trinket account.** Whether a launch
+  reaches an existing account is decided by the linking rule in §8.2.
+- **A co-teacher in the LMS** who is not an owner or course admin of the trinket course cannot
+  start a new link in an LMS course that is not yet connected. They are enrolled as usual once
+  it is.
+- **LTI 1.1 launches without `context_id`** cannot be matched to an LMS course, so each new link
+  needs a first launch by a manager.
+- **Placements saved before this rule** are untouched. An LTI 1.1 placement saved earlier has
+  no `context` id; it learns one the next time it is launched, and from then on counts as a
+  connection for that LMS course.
+
 ## 7. Launch validation (security)
 
 ### 7.1 Stateless `state` + nonce (no shared cache needed)
@@ -215,6 +268,9 @@ Follow the existing `lib/models/*` pattern (works on the Firestore backend).
 - **`LtiResourceLink`** — `platformId`, `resourceLinkId`, `contextId`, `courseId`,
   `targetType` (`course|topic|assignment`), `targetId`. Indexed by
   `(platformId, resourceLinkId)`.
+- **`LtiCourseConnection`** — `platformId`, `contextId`, `courseId`, `createdBy`: a trinket
+  course that someone who manages it connected to an LMS course through the picker (§6.1).
+  Looked up by all three fields together; equality filters only, so no composite index.
 - **`LtiUserIdentity`** — `iss`, `sub`, `userId`, plus cached `email`/`name`. Indexed by
   `(iss, sub)`. (Alternative: embed an array on `User`; a separate model keeps `User` clean
   and the index tight.)

@@ -7,10 +7,17 @@ const flow     = require('../../helpers/flow.cjs');
 const config   = require('config');
 const LtiConsumer = require('../../../lib/models/ltiConsumer');
 const User     = require('../../../lib/models/user');
+const LtiCourseConnection = require('../../../lib/models/ltiCourseConnection');
 const v        = require('../../../lib/util/lti11Verify');
 const publicHostname = require('../../../lib/util/publicHostname');
 
 beforeEach(() => { flow.cookies = {}; });
+
+// A new placement needs a launcher who manages the course, or an LMS course
+// already connected to it. These launchers are not managers, so connect the two.
+const CONTEXT = 'lms-launch-1';
+const connectCourse = (consumer, courseId) => new LtiCourseConnection(
+  { platformId: 'lti11:' + consumer.key, contextId: CONTEXT, courseId: courseId }).save();
 
 // Sign against the URL the SERVER will reconstruct for an injected request:
 // same function, same inputs (inject with an absolute URL pins the host
@@ -27,6 +34,7 @@ function signedLaunch(consumer, extra) {
     lti_message_type: 'basic-lti-launch-request',
     lti_version: 'LTI-1p0',
     resource_link_id: 'rl-test-1',
+    context_id: CONTEXT,
     user_id: 'wiley-user-1',
     roles: 'Learner',
     lis_person_contact_email_primary: 'lti11student@example.com',
@@ -54,6 +62,8 @@ describe('LTI 1.1 launch (integration)', () => {
     await flow.createCourse({ name: 'Lti11 Course' });
     const course = flow.lastResponse.body.course;
     const consumer = await seedConsumer();
+
+    await connectCourse(consumer, course.id);
 
     const params = signedLaunch(consumer, { custom_trinket_course: course.id });
     await flow._inject('POST', 'http://' + AUTHORITY + '/lti11/launch', params);
@@ -103,6 +113,7 @@ describe('LTI 1.1 launch (integration)', () => {
     await flow.createCourse({ name: 'Lti11 Shared URL' });
     const course = flow.lastResponse.body.course;
     const consumer = await seedConsumer();
+    await connectCourse(consumer, course.id);
     // sign for /lti/launch specifically (the URL the platform posts to)
     const p = signedLaunch(consumer, { custom_trinket_course: course.id });
     p.oauth_nonce = 'shared-' + Math.random();

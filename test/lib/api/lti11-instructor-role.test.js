@@ -15,6 +15,7 @@ const flow     = require('../../helpers/flow.cjs');
 const config   = require('config');
 const LtiConsumer = require('../../../lib/models/ltiConsumer');
 const User     = require('../../../lib/models/user');
+const LtiCourseConnection = require('../../../lib/models/ltiCourseConnection');
 const v        = require('../../../lib/util/lti11Verify');
 const publicHostname = require('../../../lib/util/publicHostname');
 
@@ -24,11 +25,18 @@ const serverUrl = (path) => v.launchUrlFromRequest(
   { headers: { host: AUTHORITY }, info: { hostname: AUTHORITY }, path },
   config.app.url, publicHostname.resolve);
 
+// A new placement needs a launcher who manages the course, or an LMS course
+// already connected to it. These launchers are not managers, so connect the two.
+const CONTEXT = 'lms-role-1';
+const connectCourse = (consumer, courseId) => new LtiCourseConnection(
+  { platformId: 'lti11:' + consumer.key, contextId: CONTEXT, courseId: courseId }).save();
+
 function signedLaunch(consumer, extra) {
   const p = Object.assign({
     lti_message_type: 'basic-lti-launch-request',
     lti_version: 'LTI-1p0',
     resource_link_id: 'rl-role-1',
+    context_id: CONTEXT,
     oauth_consumer_key: consumer.key,
     oauth_nonce: 'ro-' + Math.random().toString(36).slice(2),
     oauth_timestamp: String(Math.floor(Date.now() / 1000)),
@@ -69,6 +77,7 @@ describe('LTI 1.1 launch → trinket course role', () => {
     await flow.createCourse({ name: 'Role Course ' + Math.random().toString(36).slice(2, 7) });
     const course = flow.lastResponse.body.course;
     flow.cookies = {};
+    await connectCourse(consumer, course.id);
 
     await flow._inject('POST', 'http://' + AUTHORITY + LAUNCH, signedLaunch(consumer, {
       user_id: 'u-' + Math.random().toString(36).slice(2, 8),
@@ -111,6 +120,7 @@ describe('LTI 1.1 launch → trinket course role', () => {
     await flow.switchUser('user');
     await flow.createCourse({ name: 'Granted Course ' + Math.random().toString(36).slice(2, 7) });
     const course = flow.lastResponse.body.course;
+    await connectCourse(consumer, course.id);
 
     // First launch as a plain student, to create the user and enrol them.
     flow.cookies = {};
@@ -151,6 +161,7 @@ describe('LTI 1.1 launch → trinket course role', () => {
     await flow.switchUser('user');
     await flow.createCourse({ name: 'Promote Course ' + Math.random().toString(36).slice(2, 7) });
     const course = flow.lastResponse.body.course;
+    await connectCourse(consumer, course.id);
 
     for (const roles of ['Learner', 'Instructor']) {
       flow.cookies = {};

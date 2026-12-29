@@ -8,6 +8,7 @@ const config   = require('config');
 const defaults = require('../../helpers/defaults');
 const LtiConsumer = require('../../../lib/models/ltiConsumer');
 const LtiOutcome  = require('../../../lib/models/ltiOutcome');
+const LtiCourseConnection = require('../../../lib/models/ltiCourseConnection');
 const User     = require('../../../lib/models/user');
 const v        = require('../../../lib/util/lti11Verify');
 const publicHostname = require('../../../lib/util/publicHostname');
@@ -18,11 +19,18 @@ const serverUrl = (path) => v.launchUrlFromRequest(
   { headers: { host: AUTHORITY }, info: { hostname: AUTHORITY }, path },
   config.app.url, publicHostname.resolve);
 
+// A new placement needs a launcher who manages the course, or an LMS course
+// already connected to it. These launchers are not managers, so connect the two.
+const CONTEXT = 'lms-outcomes-1';
+const connectCourse = (consumer, courseId) => new LtiCourseConnection(
+  { platformId: 'lti11:' + consumer.key, contextId: CONTEXT, courseId: courseId }).save();
+
 function signedLaunch(consumer, extra) {
   const p = Object.assign({
     lti_message_type: 'basic-lti-launch-request',
     lti_version: 'LTI-1p0',
     resource_link_id: 'rl-outcomes-1',
+    context_id: CONTEXT,
     user_id: 'student-outcomes-1',
     roles: 'Learner',
     lis_person_contact_email_primary: 'outcomes-student@example.com',
@@ -64,6 +72,7 @@ describe('LTI 1.1 outcomes capture', () => {
     const course = flow.lastResponse.body.course;
     const consumer = await seedConsumer();
     flow.cookies = {};
+    await connectCourse(consumer, course.id);
     const params = signedLaunch(consumer, Object.assign({ custom_trinket_course: course.id }, extra || {}));
     await flow._inject('POST', 'http://' + AUTHORITY + LAUNCH, params);
     expect(flow.lastResponse.statusCode).toBe(302);

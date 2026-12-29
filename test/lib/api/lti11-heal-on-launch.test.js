@@ -13,6 +13,7 @@ const flow     = require('../../helpers/flow.cjs');
 const config   = require('config');
 const LtiConsumer     = require('../../../lib/models/ltiConsumer');
 const LtiResourceLink = require('../../../lib/models/ltiResourceLink');
+const LtiCourseConnection = require('../../../lib/models/ltiCourseConnection');
 const Trinket         = require('../../../lib/models/trinket');
 const User            = require('../../../lib/models/user');
 const lti11Outcomes   = require('../../../lib/util/lti11Outcomes');
@@ -26,6 +27,12 @@ const RL_COURSE = 'rl-heal-course';   // the course link the student entered thr
 const STUDENT = 'student-heal-1';
 const EMAIL = 'heal-student@example.com';
 
+// A new placement needs a launcher who manages the course, or an LMS course
+// already connected to it. These launchers are not managers, so connect the two.
+const CONTEXT = 'lms-heal-1';
+const connectCourse = (consumer, courseId) => new LtiCourseConnection(
+  { platformId: 'lti11:' + consumer.key, contextId: CONTEXT, courseId: courseId }).save();
+
 const serverUrl = (path) => v.launchUrlFromRequest(
   { headers: { host: AUTHORITY }, info: { hostname: AUTHORITY }, path },
   config.app.url, publicHostname.resolve);
@@ -35,6 +42,7 @@ function signedLaunch(consumer, extra) {
     lti_message_type: 'basic-lti-launch-request',
     lti_version: 'LTI-1p0',
     resource_link_id: RL,   // override via `extra` for the course-link entry
+    context_id: CONTEXT,
     user_id: STUDENT,
     roles: 'Learner',
     lis_person_contact_email_primary: EMAIL,
@@ -88,6 +96,7 @@ describe('LTI 1.1: a launch reports a submission made before coordinates existed
     await flow.createCourse({ name: 'Heal Course ' + Math.random().toString(36).slice(2, 7) });
     const course = flow.lastResponse.body.course;
     flow.cookies = {};
+    await connectCourse(consumer, course.id);
 
     // Launch 1: the ungraded COURSE-link entry — its own placement, as in
     // Canvas. Creates the student and captures NO coordinates (a course link
