@@ -6,6 +6,11 @@ const connection          = require('../../../lib/util/ltiCourseConnection');
 const LtiCourseConnection = require('../../../lib/models/ltiCourseConnection');
 const LtiResourceLink     = require('../../../lib/models/ltiResourceLink');
 
+// These tests make a save fail by replacing save on the model's prototype. A
+// Firestore document carries its own save, which that does not reach, so they
+// run on Mongo only. A failed lookup takes the same path and runs on both.
+const FIRESTORE = process.env.TEST_DB_BACKEND === 'firestore';
+
 const PLATFORM = 'https://lms.example';
 const CONTEXT = 'context-1';
 const uniq = () => Math.random().toString(36).slice(2, 10);
@@ -25,7 +30,7 @@ async function makeCourse(owner) {
 }
 
 function connectionCount() {
-  return LtiCourseConnection.model.countDocuments({});
+  return Promise.resolve(LtiCourseConnection.model.find({})).then((rows) => rows.length);
 }
 
 function spyOnFinders() {
@@ -212,7 +217,7 @@ describe('ltiCourseConnection', () => {
     expect(await connectionCount()).toBe(0);
   });
 
-  it("connect: a save that fails resolves 'failed'", async () => {
+  it.skipIf(FIRESTORE)("connect: a save that fails resolves 'failed'", async () => {
     vi.spyOn(LtiCourseConnection.model.prototype, 'save').mockImplementation(() => Promise.reject(new Error('write failed')));
     vi.spyOn(console, 'log').mockImplementation(() => {});
 

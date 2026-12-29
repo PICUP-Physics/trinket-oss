@@ -193,7 +193,8 @@ describe('ltiTarget.resolveTarget: identifiers and topics', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const rowsForPlatform = () => LtiResourceLink.model.countDocuments({ platformId: platform.id });
+  const rowsForPlatform = () =>
+    Promise.resolve(LtiResourceLink.model.find({ platformId: platform.id })).then((rows) => rows.length);
 
   function claimsWithLinkId(linkId, custom) {
     const c = claimsFor('lms-7', custom);

@@ -18,6 +18,11 @@ const ltiVerify = require('../../../lib/util/ltiVerify');
 const v         = require('../../../lib/util/lti11Verify');
 const publicHostname = require('../../../lib/util/publicHostname');
 
+// These tests make a save fail by replacing save on the model's prototype. A
+// Firestore document carries its own save, which that does not reach, so they
+// run on Mongo only. A failed lookup takes the same path and runs on both.
+const FIRESTORE = process.env.TEST_DB_BACKEND === 'firestore';
+
 const AUTHORITY = 'localhost';
 const LTI = 'https://purl.imsglobal.org/spec/lti/claim/';
 const DL  = 'https://purl.imsglobal.org/spec/lti-dl/claim/';
@@ -55,7 +60,8 @@ async function ownedCourse(who) {
   return course;
 }
 
-const connectionsFor = (courseId) => LtiCourseConnection.model.countDocuments({ courseId: String(courseId) });
+const connectionsFor = (courseId) =>
+  Promise.resolve(LtiCourseConnection.model.find({ courseId: String(courseId) })).then((rows) => rows.length);
 
 async function seedPlatform() {
   const platform = new LtiPlatform({
@@ -262,10 +268,7 @@ describe('the picker selection, LTI 1.3', () => {
     expect(await connectionsFor(course.id)).toBe(0);
   });
 
-  it.each([
-    ['the save',   () => vi.spyOn(LtiCourseConnection.model.prototype, 'save')],
-    ['the lookup', () => vi.spyOn(LtiCourseConnection, 'findConnection')]
-  ])('select: %s of the connection fails -> says so, nothing returned, and choosing again works', async (label, spy) => {
+  async function failsThenWorks(spy) {
     const course = await ownedCourse();
     const platform = await seedPlatform();
     await openPicker13(platform, 'lms-pick-' + uid());
@@ -277,7 +280,13 @@ describe('the picker selection, LTI 1.3', () => {
     stub.mockRestore();
     expectContentItem(await pick(course.id));
     expect(await connectionsFor(course.id)).toBe(1);
-  });
+  }
+
+  it.skipIf(FIRESTORE)('select: the save of the connection fails -> says so, nothing returned, and choosing again works',
+    () => failsThenWorks(() => vi.spyOn(LtiCourseConnection.model.prototype, 'save')));
+
+  it('select: the lookup of the connection fails -> says so, nothing returned, and choosing again works',
+    () => failsThenWorks(() => vi.spyOn(LtiCourseConnection, 'findConnection')));
 
   it('select: context carried only in the ctx token -> connection saved with its context id', async () => {
     const course = await ownedCourse();
@@ -346,7 +355,7 @@ async function openPicker11(context) {
 }
 
 describe('the picker selection, LTI 1.1', () => {
-  it("1.1 select: connection that cannot be saved -> says so, no return form; choosing again works", async () => {
+  it.skipIf(FIRESTORE)("1.1 select: connection that cannot be saved -> says so, no return form; choosing again works", async () => {
     const course = await ownedCourse();
     const context = 'lms-11-' + uid();
     const consumer = await openPicker11(context);
