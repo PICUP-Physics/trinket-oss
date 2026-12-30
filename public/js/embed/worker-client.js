@@ -202,6 +202,11 @@
               var runMsg = { type: 'run', id: id, source: source, files: files || null,
                              transformUrl: opts.transformUrl,
                              graphicWidth: (opts2 && opts2.graphicWidth) || 0 };
+              // Data files that have grown too big to send: the worker removes
+              // the copy an earlier run left. Added only when there are some.
+              if (opts2 && opts2.removeFiles && opts2.removeFiles.length) {
+                runMsg.removeFiles = opts2.removeFiles;
+              }
               // The worker VPython path (spec 2026-08-10) needs the wheel to
               // install and the scene generation to tag its ops with. Added
               // ONLY for a vpython run, so an ordinary python3 run message is

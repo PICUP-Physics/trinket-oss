@@ -1006,20 +1006,23 @@ function ensurePyodide() {
   return pyodideLoading;
 }
 
-// Writes secondary .py files to the Pyodide FS so `import` works, and returns
-// the contents of the main file to execute.
+// Writes the other files to the Pyodide FS, so `import helper` and
+// open("data.csv") work, and returns the contents of the main file to execute.
+// Which files qualify is runtimeRouter.pythonFiles()'s rule; the worker path
+// (runInWorker) uses the same one.
 function syncFilesToFS(files, main) {
-  var prog = '', key;
-  for (key in files) {
-    if (!files.hasOwnProperty(key)) continue;
-    if (key === main) {
-      prog = files[key];
-    }
-    else if (/\.py$/.test(key)) {
-      try { pyodide.FS.writeFile(key, files[key]); } catch (e) {}
-    }
-  }
-  return prog;
+  var allowed = runtimeRouter.pythonFiles(files);
+  Object.keys(allowed.files).forEach(function(key) {
+    if (key === main) return;
+    try { pyodide.FS.writeFile(key, allowed.files[key]); } catch (e) {}
+  });
+  // An earlier run may have written this file when it was smaller. Reading that
+  // copy would be silently wrong, so remove it.
+  allowed.tooBig.forEach(function(f) {
+    try { pyodide.FS.unlink(f.name); } catch (e) {}
+  });
+  if (allowed.tooBig.length) writeOut(runtimeRouter.tooBigNotice(allowed.tooBig));
+  return Object.prototype.hasOwnProperty.call(files, main) ? files[main] : '';
 }
 
 // Loads the Pyodide packages that ANY .py file imports, not just the main one
@@ -1032,8 +1035,8 @@ function syncFilesToFS(files, main) {
 // hide every other file's imports. The union goes to loadPackagesFromImports as
 // one synthesized source so Pyodide takes its package lock once and narrates
 // one "Loading ..." block. The name filter keeps a relative or odd import from
-// making that synthesized source itself unparseable. Non-.py files are skipped
-// here as they are by the FS write. The worker has its own copy of this
+// making that synthesized source itself unparseable. Data files are on the FS
+// too but are not Python, so only .py files are scanned. The worker has its own copy of this
 // (pyodide-worker.js, loadImportsFromSources): it is a separate script.
 //
 // find_imports is reached through pyimport: 0.28.1 has NO `pyodide.code` on
@@ -3812,7 +3815,7 @@ function ensureWorkerClient() {
 var workerRunError = null;   // set by onError so finishRun() can report it
 
 // `program` is the main file's source; `files` is the whole editor file map, so
-// the worker can write the secondary .py modules into its own FS exactly as
+// the worker can write the other files into its own FS exactly as
 // syncFilesToFS() does for the main thread. `serialized` is what finishRun()
 // reports to analytics, matching the main path.
 // #108: matplotlib figures coming from the worker.
@@ -5504,8 +5507,12 @@ function runInWorker(program, files, serialized, decision) {
   // transport exists are dropped in the worker, by design (createSceneChannel).
   if (decision && decision.vpython) { startVPythonPacer(); }
 
-  return workerClient.run(program, files, {
+  var allowed = runtimeRouter.pythonFiles(files);
+  if (allowed.tooBig.length) writeOut(runtimeRouter.tooBigNotice(allowed.tooBig));
+
+  return workerClient.run(program, allowed.files, {
     graphicWidth: graphicWidth,
+    removeFiles: allowed.tooBig.map(function(f) { return f.name; }),
     vpython: !!(decision && decision.vpython),
     wheelUrl: '/components/vpython-worker/' + VPYTHON_WHEEL_NAME,
     // resetVPythonScene() bumped this in startRun, before we got here.
@@ -5706,7 +5713,7 @@ function startRun() {
     // anything parses the program; a VPython program sent to the worker needs
     // the same, or it dies at line 1. Done here, before the hand-off, so the
     // worker's transform, import scan and run all see the commented text. The
-    // main file's copy in `files` too -- the worker writes every .py file.
+    // main file's copy in `files` too -- the worker writes every file it is sent.
     // getAllFiles() returned a fresh object, so the editor is untouched.
     if (decision.vpython) {
       workerProgram = runtimeRouter.commentOutVersionHeader(workerProgram);

@@ -220,7 +220,48 @@
     return lines.join('\n');
   }
 
+  // Which of the editor's files the program can import or open. Both runtimes
+  // write these to Python's filesystem, so the rule lives here once.
+  //
+  // .py files always go, as they always have. Data files go when the name is
+  // plain (it is used as a path) and the text is not too big to copy on every
+  // run; the ones that are too big are reported so the page can say so.
+  // `files` comes from getAllFiles(), which has already left binaries out.
+  var DATA_FILE = /^[^\/\\]+\.(?:csv|tsv|txt|dat|json)$/i;
+  var MAX_DATA_FILE_CHARS = 1000000;
+
+  function pythonFiles(files) {
+    var out = { files: {}, tooBig: [] };
+    Object.keys(files || {}).forEach(function(name) {
+      var text = files[name];
+      if (!/\.py$/.test(name)) {
+        if (!DATA_FILE.test(name) || name.indexOf('..') !== -1) return;
+        if (String(text).length > MAX_DATA_FILE_CHARS) {
+          out.tooBig.push({ name: name, length: text.length });
+          return;
+        }
+      }
+      out.files[name] = text;
+    });
+    return out;
+  }
+
+  function withCommas(n) {
+    return String(n).replace(/\B(?=(?:\d{3})+$)/g, ',');
+  }
+
+  // Without this line a student sees only "No such file or directory".
+  function tooBigNotice(tooBig) {
+    return tooBig.map(function(f) {
+      return f.name + ' is too big for Python to open here (' + withCommas(f.length) +
+        ' characters; the limit is ' + withCommas(MAX_DATA_FILE_CHARS) + ').\n';
+    }).join('');
+  }
+
   var router = {
+    pythonFiles        : pythonFiles,
+    tooBigNotice       : tooBigNotice,
+    MAX_DATA_FILE_CHARS : MAX_DATA_FILE_CHARS,
     chooseRuntime      : chooseRuntime,
     hasUnawaitableCall : hasUnawaitableCall,
     usesConsole        : usesConsole,
