@@ -65,6 +65,17 @@ describe('createWorkerClient', () => {
     expect(client.isRunning()).toBe(true);
   });
 
+  it('tells the worker which old copies to remove, and only when there are some', async () => {
+    const { client, made } = await bootedClient();
+    client.run('print(1)', {}, { removeFiles: ['big.csv'] });
+    await tick();
+    client.run('print(1)', {}, { removeFiles: [] });
+    await tick();
+    const runs = made[0].posted.filter(m => m.type === 'run');
+    expect(runs[0].removeFiles).toEqual(['big.csv']);
+    expect('removeFiles' in runs[1]).toBe(false);
+  });
+
   it('forwards stdout to the callback', async () => {
     const { client, made, events } = await bootedClient();
     client.run('print(1)');

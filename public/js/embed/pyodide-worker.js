@@ -931,16 +931,19 @@
     var run = function(msg) {
       currentRunId = msg.id;
 
-      // Secondary .py modules must exist in the worker's own filesystem before
-      // the program imports them — the same job syncFilesToFS() does on the
-      // main thread. The main file is passed as `source` and is not written.
+      // The program's other files must exist in the worker's own filesystem
+      // before it imports or opens them — the same job syncFilesToFS() does on
+      // the main thread. The page has already chosen which files qualify
+      // (runtimeRouter.pythonFiles), so everything received is written.
       if (msg.files) {
         for (var name in msg.files) {
           if (!Object.prototype.hasOwnProperty.call(msg.files, name)) continue;
-          if (!/\.py$/.test(name)) continue;
           try { pyodide.FS.writeFile(name, msg.files[name]); } catch (e) {}
         }
       }
+      (msg.removeFiles || []).forEach(function(name) {
+        try { pyodide.FS.unlink(name); } catch (e) {}
+      });
 
       var source = msg.source || '';
       // Shadow guard, matching the main thread's userShadowsConsole(): if the
