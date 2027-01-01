@@ -87,14 +87,29 @@ const submittedText = async (page, material) =>
 const workingText = async (page, material) =>
   text((await stored(page, material)).find((s) => ['started', 'modified'].includes(s.submissionState)));
 
+// A first submission and an update of it go to different routes.
+const ROUTES = {
+  create: /\/materials\/[^/]+\/submissions$/,
+  update: /\/api\/submissions\/[^/]+$/
+};
+const answered = (page, kind) => page.waitForResponse((r) => r.request().method() === 'POST'
+  && ROUTES[kind].test(new URL(r.url()).pathname));
+
 // Click Submit/Update at once and wait for the server to answer.
-async function submit(page) {
-  const [res] = await Promise.all([
-    page.waitForResponse((r) => r.request().method() === 'POST'
-      && /\/(materials\/[^/]+\/submissions|api\/submissions\/[^/]+)$/.test(new URL(r.url()).pathname)),
-    submitLink(page).click(),
-  ]);
+async function submit(page, kind) {
+  const [res] = await Promise.all([answered(page, kind), submitLink(page).click()]);
   expect(res.status()).toBe(200);
+}
+
+// Every autosave of the comment sent from now on.
+function watchAutosaves(page) {
+  const saves = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /^\/api\/comments\/[^/]+$/.test(new URL(r.url()).pathname)) {
+      saves.push(r.postDataJSON().comments);
+    }
+  });
+  return saves;
 }
 
 // Replace whatever is in the box by typing over it, as a person would.
@@ -112,7 +127,7 @@ test.describe('assignment comment to the teacher', () => {
     await start(page, material);
 
     await commentBox(page).pressSequentially('please check my loop');
-    await submit(page);
+    await submit(page, 'create');
 
     expect(await submittedText(page, material)).toBe('please check my loop');
   });
@@ -123,19 +138,21 @@ test.describe('assignment comment to the teacher', () => {
     await start(page, material);
 
     await commentBox(page).pressSequentially('first version');
-    await submit(page);
+    await submit(page, 'create');
     // Soft, so a failure here still lets the update path below be exercised.
     expect.soft(await submittedText(page, material)).toBe('first version');
     // The next click only updates once the page has listed the first submission.
     await expect(page.locator('trinket-assignment [role="tab"]', { hasText: 'Submission #1' })).toBeVisible();
 
     await retype(page, 'second version');
-    await submit(page);
+    await submit(page, 'update');
     expect.soft(await submittedText(page, material)).toBe('second version');
 
     await retype(page, '');
-    await submit(page);
+    await submit(page, 'update');
     expect(await submittedText(page, material)).toBe('');
+    // Updating must replace the submission, not add to it.
+    expect((await stored(page, material)).filter((s) => s.submissionState === 'submitted')).toHaveLength(1);
   });
 
   test('switching assignment right after typing saves the comment to the first assignment', async ({ page }) => {
@@ -163,12 +180,7 @@ test.describe('assignment comment to the teacher', () => {
     await page.goto(url(material));
     await start(page, material);
 
-    const saves = [];
-    page.on('request', (r) => {
-      if (r.method() === 'POST' && /^\/api\/comments\/[^/]+$/.test(new URL(r.url()).pathname)) {
-        saves.push(r.postDataJSON().comments);
-      }
-    });
+    const saves = watchAutosaves(page);
 
     const saved = page.waitForResponse((r) => /\/api\/comments\/[^/]+$/.test(new URL(r.url()).pathname));
     await commentBox(page).pressSequentially('saved while I think', { delay: 50 });
@@ -196,11 +208,72 @@ test.describe('assignment comment to the teacher', () => {
     await editor.click();
     await page.keyboard.type('# before');
     await expect(page.getByText('Original Version')).toBeVisible();
-    await submit(page);
+    await submit(page, 'create');
     await expect(submitLink(page)).toContainText('Submitted');
 
     await editor.click();
     await page.keyboard.type('# after');
     await expect(submitLink(page)).toContainText('Submit Your Code');
+  });
+
+  // Assistive tools can activate a link while focus stays in the text box, so the
+  // submit cannot count on the box having been left.
+  test('submitting without moving focus still sends the typed comment', async ({ page }) => {
+    const { materials: [material], url } = await makeCourse(page, 1);
+    await page.goto(url(material));
+    await start(page, material);
+    const saves = watchAutosaves(page);
+
+    await commentBox(page).pressSequentially('sent from the keyboard');
+    await expect(commentBox(page)).toBeFocused();
+    const [res] = await Promise.all([
+      answered(page, 'create'),
+      submitLink(page).evaluate((el) => el.click()),
+    ]);
+    expect(res.status()).toBe(200);
+
+    expect(await submittedText(page, material)).toBe('sent from the keyboard');
+    // Longer than the debounce, so a second autosave would show.
+    await page.waitForTimeout(1500);
+    expect(saves).toEqual(['sent from the keyboard']);
+  });
+
+  test('a comment changed while the submission is in flight is not shown as submitted', async ({ page }) => {
+    const { materials: [material], url } = await makeCourse(page, 1);
+    await page.goto(url(material));
+    await start(page, material);
+
+    // Hold the submit until the newer text has been typed and the box left.
+    async function submitThenType(kind, newer) {
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      const matches = (u) => ROUTES[kind].test(u.pathname);
+      await page.route(matches, async (route) => {
+        if (route.request().method() === 'POST') await held;
+        await route.continue();
+      });
+      const response = answered(page, kind);
+      await submitLink(page).click();
+      await retype(page, newer);
+      await page.locator('#material h1.subheader').click();
+      release();
+      expect((await response).status()).toBe(200);
+      // The page applies the answer half a second after it arrives.
+      await page.waitForTimeout(1000);
+      await page.unroute(matches);
+    }
+
+    await commentBox(page).pressSequentially('first');
+    await submitThenType('create', 'second');
+    await expect(page.locator('trinket-assignment [role="tab"]', { hasText: 'Submission #1' })).toBeVisible();
+    await expect(submitLink(page)).not.toContainText('Submitted');
+
+    await submitThenType('update', 'third');
+    await expect(submitLink(page)).not.toContainText('Submitted');
+
+    // With nothing changed on the way, it does say so.
+    await submit(page, 'update');
+    await expect(submitLink(page)).toContainText('Submitted');
+    expect(await submittedText(page, material)).toBe('third');
   });
 });
