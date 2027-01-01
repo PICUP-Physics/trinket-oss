@@ -19,6 +19,9 @@
       };
 
       var url, latestSubmission, feedbackComments;
+      // Edits to the code or comment so far; tells a submit whether more arrived
+      // while its request was out.
+      var changeCount = 0;
       var parser = markdownParser({
           $scope  : scope
         , preview : false
@@ -92,6 +95,11 @@
           return;
         }
 
+        // A link can be activated while the comment box keeps focus (assistive tools
+        // do this); leaving the box is what commits the pending text.
+        element.find('textarea')[0].blur();
+        var sentChangeCount = changeCount;
+
         scope.submittingCode = true;
         latestSubmission     = null;
 
@@ -107,8 +115,10 @@
               $timeout(function() {
                 scope.submissions[latestSubmission] = result.submission;
 
-                scope.codeSubmitted  = true;
-                scope.isModified     = false;
+                if (changeCount === sentChangeCount) {
+                  scope.codeSubmitted  = true;
+                  scope.isModified     = false;
+                }
 
               }, 500);
             }, function(err) {
@@ -131,8 +141,10 @@
                 scope.submissions.unshift(result.submission);
 
                 scope.submittingCode = false;
-                scope.codeSubmitted  = true;
-                scope.isModified     = false;
+                if (changeCount === sentChangeCount) {
+                  scope.codeSubmitted  = true;
+                  scope.isModified     = false;
+                }
 
               }, 500);
             }, function(err) {
@@ -289,11 +301,13 @@
       }
 
       scope.indicateChange = function() {
+        changeCount++;
+
         if (scope.submissionsAllowed) {
           scope.isModified = true;
           scope.codeSubmitted = false;
 
-          scope.$apply();
+          scope.$evalAsync();
         }
       }
 

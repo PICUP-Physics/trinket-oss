@@ -24,7 +24,7 @@
       <div class="row">
         <div class="small-6 columns end">
           <label>Comments to your teacher</label>
-          <textarea ng-model="submission.comments" ng-model-options="{ debounce : 1000 }" ng-change="autosaveComments()" ng-disabled="!canSubmit || !submissionsAllowed"></textarea>
+          <textarea ng-model="submission.comments" ng-model-options="{ updateOn: 'default blur', debounce: { 'default': 1000, 'blur': 0 } }" ng-change="autosaveComments()" ng-disabled="!canSubmit || !submissionsAllowed"></textarea>
         </div>
       </div>
       <div class="row">
