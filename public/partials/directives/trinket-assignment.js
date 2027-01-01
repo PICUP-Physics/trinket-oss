@@ -293,7 +293,7 @@
           scope.isModified = true;
           scope.codeSubmitted = false;
 
-          scope.$apply();
+          scope.$evalAsync();
         }
       }
 

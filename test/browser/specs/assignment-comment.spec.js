@@ -7,12 +7,21 @@ const { test, expect } = require('@playwright/test');
 
 // Courses made by the current test, removed afterwards so runs do not pile up.
 let courseIds = [];
+// Angular reports its own failures only here, and the page carries on regardless.
+let consoleErrors = [];
+
+test.beforeEach(async ({ page }) => {
+  consoleErrors = [];
+  page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+  page.on('pageerror', (err) => consoleErrors.push('pageerror: ' + err.message));
+});
 
 test.afterEach(async ({ page }) => {
   for (const id of courseIds) {
     await page.request.delete(`/api/courses/${id}`);
   }
   courseIds = [];
+  expect(consoleErrors, 'console errors:\n' + consoleErrors.join('\n')).toEqual([]);
 });
 
 async function api(page, method, path, body) {
@@ -169,5 +178,27 @@ test.describe('assignment comment to the teacher', () => {
 
     expect(saves).toEqual(['saved while I think']);
     expect(await workingText(page, material)).toBe('saved while I think');
+  });
+
+  // Code edits reach the page as window messages from the embedded editor, not as
+  // clicks, so the button has to be refreshed by the message handler itself.
+  test('editing code after submitting brings the submit label back', async ({ page }) => {
+    const { materials: [material], url } = await makeCourse(page, 1);
+    await page.goto(url(material));
+    await start(page, material);
+    const editor = page.frameLocator('trinket-assignment iframe.student-assignment')
+      .locator('.ace_content').first();
+
+    // The first autosave adds "Original Version" with a page refresh of its own,
+    // which would hide a missing one below. Get it over with before submitting.
+    await editor.click();
+    await page.keyboard.type('# before');
+    await expect(page.getByText('Original Version')).toBeVisible();
+    await submit(page);
+    await expect(submitLink(page)).toContainText('Submitted');
+
+    await editor.click();
+    await page.keyboard.type('# after');
+    await expect(submitLink(page)).toContainText('Submit Your Code');
   });
 });
