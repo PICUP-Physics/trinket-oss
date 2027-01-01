@@ -1,0 +1,173 @@
+const { test, expect } = require('@playwright/test');
+
+// "Comments to your teacher" used to reach the page's model only after a 1 s
+// debounce, so a student who typed and pressed Submit straight away sent the old
+// text. These drive the real course page with real key events, and never blur the
+// box or pause before the next click: either would hide the bug.
+
+// Courses made by the current test, removed afterwards so runs do not pile up.
+let courseIds = [];
+
+test.afterEach(async ({ page }) => {
+  for (const id of courseIds) {
+    await page.request.delete(`/api/courses/${id}`);
+  }
+  courseIds = [];
+});
+
+async function api(page, method, path, body) {
+  const res = await page.request.fetch(path, {
+    method, headers: { 'Content-Type': 'application/json' },
+    data: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  expect(res.status(), `${method} ${path}: ${JSON.stringify(json).slice(0, 300)}`).toBe(200);
+  return json;
+}
+
+async function makeCourse(page, assignmentCount) {
+  const rid = Math.random().toString(36).slice(2, 8);
+  const { course } = await api(page, 'POST', '/api/courses',
+    { name: 'comment ' + rid, description: 'assignment comment spec' });
+  courseIds.push(course.id);
+
+  const lessonRes = await api(page, 'POST', `/api/courses/${course.id}/lessons`, { name: 'lesson ' + rid });
+  const lesson = lessonRes.lesson || lessonRes.data || lessonRes;
+
+  const materials = [];
+  for (let i = 1; i <= assignmentCount; i++) {
+    // '_blank_' makes the server mint a starter trinket, and the date flags must be
+    // present or submitting fails (see lti-review-panel.spec.js).
+    const matRes = await api(page, 'POST', `/api/courses/${course.id}/lessons/${lesson.id}/materials`,
+      { name: `assignment ${i} ${rid}`, type: 'assignment', lang: 'python3', trinketId: '_blank_',
+        submissionsDueEnabled: false, submissionsCutoffEnabled: false,
+        availableOnEnabled: false, hideAfterEnabled: false });
+    materials.push(matRes.material || matRes.data || matRes);
+  }
+
+  // The student view. /{owner}/courses/{slug} gives the owner the editor instead.
+  const url = (m) => `/u/${course.ownerSlug}/classes/${course.slug}#/${lesson.slug}/${m.slug}`;
+  return { materials, url };
+}
+
+const commentBox = (page) => page.locator('trinket-assignment textarea');
+const submitLink = (page) => page.locator('trinket-assignment .submit-button');
+const outlineItem = (page, material) => page.locator('#outline .material-title', { hasText: material.name });
+
+// The directive is reused between assignments, so wait for the heading as well as
+// the controls: otherwise the previous assignment's enabled state would satisfy us.
+async function ready(page, material) {
+  await expect(page.locator('#material h1.subheader')).toContainText(material.name);
+  await expect(submitLink(page)).not.toHaveClass(/(^|\s)disabled(\s|$)/, { timeout: 30_000 });
+  await expect(commentBox(page)).toBeEnabled();
+}
+
+async function start(page, material) {
+  await page.locator('trinket-assignment a', { hasText: /start assignment/i }).click();
+  await ready(page, material);
+}
+
+// The caller's own records for this material: the working copy and any submissions.
+async function stored(page, material) {
+  const res = await api(page, 'GET', `/api/submissions/${material.id}`);
+  return res.data || res;
+}
+const text = (record) => (record && record.comments[0] ? record.comments[0].commentText : '');
+const submittedText = async (page, material) =>
+  text((await stored(page, material)).find((s) => s.submissionState === 'submitted'));
+const workingText = async (page, material) =>
+  text((await stored(page, material)).find((s) => ['started', 'modified'].includes(s.submissionState)));
+
+// Click Submit/Update at once and wait for the server to answer.
+async function submit(page) {
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === 'POST'
+      && /\/(materials\/[^/]+\/submissions|api\/submissions\/[^/]+)$/.test(new URL(r.url()).pathname)),
+    submitLink(page).click(),
+  ]);
+  expect(res.status()).toBe(200);
+}
+
+// Replace whatever is in the box by typing over it, as a person would.
+async function retype(page, value) {
+  await commentBox(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  if (value) await commentBox(page).pressSequentially(value);
+  else await page.keyboard.press('Backspace');
+}
+
+test.describe('assignment comment to the teacher', () => {
+  test('a comment typed just before Submit is saved with the submission', async ({ page }) => {
+    const { materials: [material], url } = await makeCourse(page, 1);
+    await page.goto(url(material));
+    await start(page, material);
+
+    await commentBox(page).pressSequentially('please check my loop');
+    await submit(page);
+
+    expect(await submittedText(page, material)).toBe('please check my loop');
+  });
+
+  test('a comment edited or cleared just before updating a submission is saved', async ({ page }) => {
+    const { materials: [material], url } = await makeCourse(page, 1);
+    await page.goto(url(material));
+    await start(page, material);
+
+    await commentBox(page).pressSequentially('first version');
+    await submit(page);
+    // Soft, so a failure here still lets the update path below be exercised.
+    expect.soft(await submittedText(page, material)).toBe('first version');
+    // The next click only updates once the page has listed the first submission.
+    await expect(page.locator('trinket-assignment [role="tab"]', { hasText: 'Submission #1' })).toBeVisible();
+
+    await retype(page, 'second version');
+    await submit(page);
+    expect.soft(await submittedText(page, material)).toBe('second version');
+
+    await retype(page, '');
+    await submit(page);
+    expect(await submittedText(page, material)).toBe('');
+  });
+
+  test('switching assignment right after typing saves the comment to the first assignment', async ({ page }) => {
+    const { materials: [first, second], url } = await makeCourse(page, 2);
+    await page.goto(url(first));
+    await start(page, first);
+    await outlineItem(page, second).click();
+    await start(page, second);
+    await outlineItem(page, first).click();
+    await ready(page, first);
+
+    await commentBox(page).pressSequentially('only for the first one');
+    await outlineItem(page, second).click();
+    await ready(page, second);
+
+    await expect.poll(() => workingText(page, first)).toBe('only for the first one');
+    // Longer than the debounce, so a late save to the wrong assignment would show.
+    await page.waitForTimeout(1500);
+    expect(await workingText(page, second)).toBe('');
+    await expect(commentBox(page)).toHaveValue('');
+  });
+
+  test('pausing after typing autosaves the comment once', async ({ page }) => {
+    const { materials: [material], url } = await makeCourse(page, 1);
+    await page.goto(url(material));
+    await start(page, material);
+
+    const saves = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && /^\/api\/comments\/[^/]+$/.test(new URL(r.url()).pathname)) {
+        saves.push(r.postDataJSON().comments);
+      }
+    });
+
+    const saved = page.waitForResponse((r) => /\/api\/comments\/[^/]+$/.test(new URL(r.url()).pathname));
+    await commentBox(page).pressSequentially('saved while I think', { delay: 50 });
+    expect((await saved).status()).toBe(200);
+    // Long enough for a second, unwanted save to have been sent.
+    await page.waitForTimeout(1500);
+
+    expect(saves).toEqual(['saved while I think']);
+    expect(await workingText(page, material)).toBe('saved while I think');
+  });
+});
