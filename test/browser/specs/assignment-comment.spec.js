@@ -173,6 +173,8 @@ test.describe('assignment comment to the teacher', () => {
     const saved = page.waitForResponse((r) => /\/api\/comments\/[^/]+$/.test(new URL(r.url()).pathname));
     await commentBox(page).pressSequentially('saved while I think', { delay: 50 });
     expect((await saved).status()).toBe(200);
+    // Leaving the box also saves, but there is nothing new to save by now.
+    await page.locator('#material h1.subheader').click();
     // Long enough for a second, unwanted save to have been sent.
     await page.waitForTimeout(1500);
 
